@@ -1,24 +1,8 @@
-import type { LearningAgeGroup } from '@platform/types';
+import type { LearningAgeGroup, LanguageOption, SupportedLanguage } from '@platform/types';
+import { AI_SUPPORTED_LANGUAGES } from '@platform/types';
 
-export interface LanguageOption {
-  code: string;
-  label: string;
-  nativeLabel: string;
-  dir: 'ltr' | 'rtl';
-}
-
-export const AI_SUPPORTED_LANGUAGES: LanguageOption[] = [
-  { code: 'en', label: 'English', nativeLabel: 'English', dir: 'ltr' },
-  { code: 'es', label: 'Spanish', nativeLabel: 'Español', dir: 'ltr' },
-  { code: 'fr', label: 'French', nativeLabel: 'Français', dir: 'ltr' },
-  { code: 'de', label: 'German', nativeLabel: 'Deutsch', dir: 'ltr' },
-  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', dir: 'ltr' },
-  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', dir: 'ltr' },
-  { code: 'zh', label: 'Chinese', nativeLabel: '中文', dir: 'ltr' },
-  { code: 'ar', label: 'Arabic', nativeLabel: 'العربية', dir: 'rtl' },
-  { code: 'ja', label: 'Japanese', nativeLabel: '日本語', dir: 'ltr' },
-  { code: 'pt', label: 'Portuguese', nativeLabel: 'Português', dir: 'ltr' },
-];
+export type { LanguageOption, SupportedLanguage };
+export { AI_SUPPORTED_LANGUAGES };
 
 export const AI_AGE_GROUPS: Array<{
   id: LearningAgeGroup;

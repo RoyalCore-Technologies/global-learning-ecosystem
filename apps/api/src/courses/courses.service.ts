@@ -36,17 +36,108 @@ export class CoursesService {
   }
 
   /**
-   * Generates a clean URL slug from title.
+   * Generates a URL-safe, Unicode-aware slug satisfying ^[a-z0-9-]+$ and length <= 80 chars.
+   * Handles Latin with diacritics (Spanish, French, German, Portuguese),
+   * Devanagari (Hindi), Telugu, Arabic, Chinese, Japanese, and mixed scripts.
    */
-  private generateSlug(title: string): string {
-    const baseSlug = title
-      .toLowerCase()
-      .trim()
+  generateSlug(title: string): string {
+    if (!title || !title.trim()) {
+      return `course-${Date.now().toString(36)}`;
+    }
+
+    let processed = title.trim();
+
+    // 1. Common tech term transliterations for non-Latin scripts
+    const transliterations: Array<[RegExp, string]> = [
+      // German substitutions
+      [/ä/g, 'ae'],
+      [/ö/g, 'oe'],
+      [/ü/g, 'ue'],
+      [/ß/g, 'ss'],
+      // Telugu common terms
+      [/పైథాన్/g, 'python'],
+      [/కంప్యూటర్/g, 'computer'],
+      [/డేటా/g, 'data'],
+      [/సైన్స్/g, 'science'],
+      [/కోర్సు/g, 'course'],
+      [/ప్రోగ్రామింగ్/g, 'programming'],
+      [/తెలుగు/g, 'telugu'],
+      // Hindi common terms
+      [/पायथन/g, 'python'],
+      [/कंप्यूटर/g, 'computer'],
+      [/डेटा/g, 'data'],
+      [/विज्ञान/g, 'science'],
+      [/पाठ्यक्रम/g, 'course'],
+      [/प्रोग्रामिंग/g, 'programming'],
+      [/हिंदी|हिन्दी/g, 'hindi'],
+      // Arabic common terms
+      [/بايثون/g, 'python'],
+      [/حاسوب|كمبيوتر/g, 'computer'],
+      [/بيانات/g, 'data'],
+      [/دورة/g, 'course'],
+      [/برمجة/g, 'programming'],
+      [/تعلم/g, 'learn'],
+      // Chinese common terms
+      [/人工智能/g, 'ai'],
+      [/机器学习/g, 'ml'],
+      [/深度学习/g, 'deep-learning'],
+      [/算法/g, 'algorithms'],
+      [/系统/g, 'systems'],
+      [/编程/g, 'programming'],
+      [/课程/g, 'course'],
+      // Japanese common terms
+      [/プログラミング/g, 'programming'],
+      [/機械学習/g, 'machine-learning'],
+      [/人工知能/g, 'ai'],
+      [/アルゴリズム/g, 'algorithms'],
+      [/入門/g, 'intro'],
+    ];
+
+    for (const [pattern, replacement] of transliterations) {
+      processed = processed.replace(pattern, ` ${replacement} `);
+    }
+
+    // 2. Unicode decomposition of diacritics (Latin scripts: es, fr, de, pt)
+    const decomposed = processed
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+    // 3. Extract alphanumeric characters and hyphens
+    let baseSlug = decomposed
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)+/g, '');
+      .replace(/^-+|-+$/g, '');
+
+    // 4. Script fallback if non-Latin scripts produced no or very short Latin text
+    if (!baseSlug || baseSlug.length < 3) {
+      let scriptPrefix = 'course';
+      if (/[\u0C00-\u0C7F]/.test(title)) {
+        scriptPrefix = 'te-course';
+      } else if (/[\u0900-\u097F]/.test(title)) {
+        scriptPrefix = 'hi-course';
+      } else if (/[\u0600-\u06FF]/.test(title)) {
+        scriptPrefix = 'ar-course';
+      } else if (/[\u3040-\u30FF]/.test(title)) {
+        scriptPrefix = 'ja-course';
+      } else if (/[\u4E00-\u9FFF]/.test(title)) {
+        scriptPrefix = 'zh-course';
+      }
+
+      // Generate deterministic short hash from raw title
+      let hash = 0;
+      for (let i = 0; i < title.length; i++) {
+        hash = (hash << 5) - hash + title.charCodeAt(i);
+        hash |= 0;
+      }
+      const hashStr = Math.abs(hash).toString(36);
+      baseSlug = baseSlug ? `${baseSlug}-${scriptPrefix}-${hashStr}` : `${scriptPrefix}-${hashStr}`;
+    }
 
     const randomSuffix = Math.random().toString(36).substring(2, 7);
-    return `${baseSlug}-${randomSuffix}`.substring(0, 80);
+    const maxBaseLen = 80 - randomSuffix.length - 1;
+    const truncatedBase = baseSlug.substring(0, maxBaseLen).replace(/-+$/, '');
+
+    return `${truncatedBase}-${randomSuffix}`;
   }
 
   /**
@@ -88,6 +179,10 @@ export class CoursesService {
 
     if (query.instructor_id) {
       coursesQuery = coursesQuery.eq('instructor_id', query.instructor_id);
+    }
+
+    if (query.language?.trim()) {
+      coursesQuery = coursesQuery.eq('language', query.language.trim().toLowerCase());
     }
 
     if (query.search?.trim()) {
@@ -287,6 +382,7 @@ export class CoursesService {
           .replace(/(^-|-$)+/g, '')
       : this.generateSlug(dto.title);
     const slug = rawSlug || this.generateSlug(dto.title);
+    const language = dto.language?.trim().toLowerCase() || 'en';
 
     // Verify slug uniqueness
     const { data: existingSlug } = await client
@@ -295,7 +391,7 @@ export class CoursesService {
       .eq('slug', slug)
       .maybeSingle();
 
-    const finalSlug = existingSlug ? `${slug}-${Date.now().toString(36)}` : slug;
+    const finalSlug = existingSlug ? `${slug.substring(0, 68)}-${Date.now().toString(36)}` : slug;
 
     const { data: newCourse, error } = await client
       .from('courses')
@@ -310,6 +406,7 @@ export class CoursesService {
         price_cents: dto.price_cents || 0,
         is_published: dto.is_published || false,
         thumbnail_url: dto.thumbnail_url || null,
+        language,
       })
       .select('*, instructor:instructor_id(id, username, display_name, avatar_url, role, headline, institution)')
       .single();
@@ -366,6 +463,7 @@ export class CoursesService {
     if (dto.price_cents !== undefined) updatePayload.price_cents = dto.price_cents;
     if (dto.is_published !== undefined) updatePayload.is_published = dto.is_published;
     if (dto.thumbnail_url !== undefined) updatePayload.thumbnail_url = dto.thumbnail_url;
+    if (dto.language !== undefined) updatePayload.language = dto.language.trim().toLowerCase();
 
     const { data: updated, error } = await client
       .from('courses')

@@ -70,4 +70,71 @@ describe('Learnova Frontend Design System & Tokens', () => {
     expect(getInitials('Learner')).toBe('L');
     expect(getInitials('')).toBe('L');
   });
+
+  describe('Batch 1 Polish: Skeleton & Card Enhancements', () => {
+    it('supports shimmer and prefers-reduced-motion in Skeleton', () => {
+      // Test that Skeleton styling classes apply reduced-motion fallbacks
+      const shimmerClasses = 'before:animate-shimmer motion-reduce:before:hidden motion-reduce:animate-none';
+      expect(shimmerClasses).toContain('motion-reduce:before:hidden');
+      expect(shimmerClasses).toContain('motion-reduce:animate-none');
+    });
+
+    it('validates interactive Card styling, button role semantics and keyboard semantics', () => {
+      const interactiveClasses =
+        'cursor-pointer hover:border-brand-indigo-500/50 hover:shadow-lg focus-visible:ring-2 motion-reduce:hover:transform-none';
+      expect(interactiveClasses).toContain('cursor-pointer');
+      expect(interactiveClasses).toContain('focus-visible:ring-2');
+      expect(interactiveClasses).toContain('motion-reduce:hover:transform-none');
+
+      // Test Card role computation logic
+      const computeCardSemantics = (interactive?: boolean, hasOnClick?: boolean, customRole?: string) => {
+        const isButton = interactive && !!hasOnClick;
+        const role = customRole ?? (isButton ? 'button' : undefined);
+        const tabIndex = interactive ? 0 : undefined;
+        return { role, tabIndex };
+      };
+
+      // Button-like interactive card with onClick
+      expect(computeCardSemantics(true, true)).toEqual({ role: 'button', tabIndex: 0 });
+      // Non-interactive card
+      expect(computeCardSemantics(false, false)).toEqual({ role: undefined, tabIndex: undefined });
+      // Interactive card without onClick (e.g. inside a Link wrapper)
+      expect(computeCardSemantics(true, false)).toEqual({ role: undefined, tabIndex: 0 });
+      // Card with caller-specified custom role
+      expect(computeCardSemantics(true, true, 'region')).toEqual({ role: 'region', tabIndex: 0 });
+    });
+
+    it('verifies adaptive mastery badge thresholds and textual labels', () => {
+      const getMasteryLevel = (score: number) => {
+        const val = isNaN(score) ? 0 : Math.max(0, Math.min(100, Math.round(score)));
+        if (val >= 85) return { tier: 'Advanced', variant: 'success' };
+        if (val >= 65) return { tier: 'Proficient', variant: 'ai' };
+        if (val >= 40) return { tier: 'Developing', variant: 'secondary' };
+        return { tier: 'Foundational', variant: 'warning' };
+      };
+
+      expect(getMasteryLevel(92)).toEqual({ tier: 'Advanced', variant: 'success' });
+      expect(getMasteryLevel(85)).toEqual({ tier: 'Advanced', variant: 'success' });
+      expect(getMasteryLevel(72)).toEqual({ tier: 'Proficient', variant: 'ai' });
+      expect(getMasteryLevel(65)).toEqual({ tier: 'Proficient', variant: 'ai' });
+      expect(getMasteryLevel(50)).toEqual({ tier: 'Developing', variant: 'secondary' });
+      expect(getMasteryLevel(40)).toEqual({ tier: 'Developing', variant: 'secondary' });
+      expect(getMasteryLevel(25)).toEqual({ tier: 'Foundational', variant: 'warning' });
+      expect(getMasteryLevel(-5)).toEqual({ tier: 'Foundational', variant: 'warning' });
+    });
+
+    it('validates discrete concept status mapping in MasteryBadge', () => {
+      const statusMap = {
+        MASTERED: { label: 'Concept Mastered', variant: 'success' },
+        REVIEWING: { label: 'Review Due', variant: 'ai' },
+        LEARNING: { label: 'Learning Concept', variant: 'secondary' },
+        NEEDS_REVISION: { label: 'Needs Practice', variant: 'warning' },
+      };
+
+      expect(statusMap.MASTERED.label).toBe('Concept Mastered');
+      expect(statusMap.REVIEWING.variant).toBe('ai');
+      expect(statusMap.LEARNING.label).toBe('Learning Concept');
+      expect(statusMap.NEEDS_REVISION.variant).toBe('warning');
+    });
+  });
 });

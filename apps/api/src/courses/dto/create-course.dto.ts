@@ -71,4 +71,9 @@ export class CreateCourseDto {
   @IsString()
   @IsOptional()
   thumbnail_url?: string;
+
+  @ApiPropertyOptional({ example: 'en', default: 'en', description: 'Course content language (BCP 47)' })
+  @IsString()
+  @IsOptional()
+  language?: string = 'en';
 }

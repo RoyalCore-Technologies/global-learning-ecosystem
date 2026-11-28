@@ -226,15 +226,15 @@ This blueprint specifies the exact engineering implementation for integrating Ra
 
 ## 4. Stage 3.3 Implementation Execution Plan & Handoff Specifications
 
-The implementation phase preserves the approved 5-phase numbering:
+Beneath the official 8-Phase roadmap, Stage 3.3 (Provider SDK Installation & Sandbox Checkout) belongs to **Phase 3 (Official Sandbox Provider Integration)**. Its execution is structured into 5 sequential subtasks:
 
-### Phase 3.3.1: SDK Installation & Monorepo Build Check
+### Subtask 3.3.1: SDK Installation & Monorepo Build Check
 - **Affected File:** `apps/api/package.json`
 - **Dependency:** Add `"razorpay": "^2.9.8"` to `dependencies`.
 - **Action:** Run `pnpm install` and verify `pnpm --filter @platform/api build`.
 - **Rollback Consideration:** Remove `"razorpay"` from `apps/api/package.json` and reinstall if peer dependency conflicts occur.
 
-### Phase 3.3.2: Redirect Allowlist Hardening
+### Subtask 3.3.2: Redirect Allowlist Hardening
 - **Affected File:** `apps/web/lib/security/redirect.ts`
 - **Code Edit:** Add `'rzp.io'` to `allowedCheckoutDomains`:
   ```typescript
@@ -249,7 +249,7 @@ The implementation phase preserves the approved 5-phase numbering:
   - Add test asserting `isSafeCheckoutUrl('https://rzp.io/i/test1234')` returns `true`.
   - Add test asserting `isSafeCheckoutUrl('https://malicious-rzp.io/i/test')` returns `false`.
 
-### Phase 3.3.3: Razorpay Adapter Implementation
+### Subtask 3.3.3: Razorpay Adapter Implementation
 - **Affected File:** `apps/api/src/monetization/adapters/razorpay.adapter.ts`
 - **Implementation Sequence:**
   1. Add lazy client initializer `getClient(): Razorpay`.
@@ -260,9 +260,9 @@ The implementation phase preserves the approved 5-phase numbering:
   6. Refactor `verifyWebhook` with hex regex validation, buffer length checks, and `x-razorpay-event-id` header extraction.
   7. Wrap all external calls in `withTimeout()` and `withRetry()`.
 
-### Phase 3.3.4: Comprehensive Test Suite
+### Subtask 3.3.4: Comprehensive Test Suite
 - **Affected File:** `apps/api/src/monetization/adapters/razorpay.adapter.spec.ts`
-- **Test Scenarios (10 Core Tests):**
+- **Test Scenarios (10 Core Tests using `apps/api/src/monetization/fixtures/razorpay-fixtures.ts`):**
   1. `createCheckoutSession` creates Payment Link with paise amount and notes.
   2. `createCheckoutSession` recovers existing link on timeout via `reference_id` reconciliation.
   3. `verifyWebhook` returns `isValid: true` with authentic raw body and signature.
@@ -274,7 +274,7 @@ The implementation phase preserves the approved 5-phase numbering:
   9. `verifyPaymentStatus` normalizes `captured` to `status: 'complete'`.
   10. `requestRefund` maps refund response to `ProviderRefundResult`.
 
-### Phase 3.3.5: Full Verification Suite
+### Subtask 3.3.5: Full Verification Suite
 - **Verification Commands:**
   - `pnpm --filter @platform/types test`
   - `pnpm --filter @platform/db test`

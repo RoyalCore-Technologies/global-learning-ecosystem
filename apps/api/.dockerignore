@@ -1,0 +1,14 @@
+# Build & local artifacts
+node_modules
+dist
+.turbo
+*.tsbuildinfo
+coverage
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert

@@ -4,15 +4,21 @@ import React, { useState, useEffect, use, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
+import { cn } from '@/lib/utils';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Badge, MasteryBadge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { ProgressBar } from '@/components/ui/progress';
+import { Breadcrumbs } from '@/components/ui/breadcrumbs';
+import { useToast } from '@/components/ui/toast';
 import { CodeBlock } from '@/components/ui/code-block';
 import { Accordion, AccordionItem } from '@/components/ui/accordion';
+import { Dialog } from '@/components/ui/dialog';
 import { Skeleton, ErrorState, EmptyState } from '@/components/ui/feedback';
 import { apiClient, streamAiClient, ApiError } from '@/lib/api-client';
+import { createCheckoutSession, getMyEntitlements } from '@/lib/monetization';
+import { isSafeCheckoutUrl } from '@/lib/security/redirect';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
   AI_SUPPORTED_LANGUAGES,
@@ -32,12 +38,15 @@ import type {
   AdaptiveRecommendationsDto,
   AiLearningSessionSummary,
   AiLearningSessionDetail,
+  PaymentProvider,
+  UserEntitlement,
 } from '@platform/types';
 import {
   Play,
   Pause,
   RotateCcw,
   Maximize2,
+  Minimize2,
   CheckCircle2,
   Clock,
   BookOpen,
@@ -78,16 +87,25 @@ export default function CourseLectureInterfacePage({
   const resolvedParams = use(params);
   const courseSlugOrId = resolvedParams.id;
   const router = useRouter();
+  const toast = useToast();
 
   const [course, setCourse] = useState<Course | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isFocusMode, setIsFocusMode] = useState(false);
 
   // Enrollment State
   const [enrollment, setEnrollment] = useState<CourseEnrollment | null>(null);
   const [isEnrolling, setIsEnrolling] = useState(false);
   const [enrollmentMessage, setEnrollmentMessage] = useState<string | null>(null);
   const [enrollmentError, setEnrollmentError] = useState<string | null>(null);
+
+  // User Entitlement & Monetization State (M6.4)
+  const [userEntitlement, setUserEntitlement] = useState<UserEntitlement | null>(null);
+  const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>('STRIPE');
+  const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   // Player & Lesson Navigation State
   const [activeLessonId, setActiveLessonId] = useState<string>('');
@@ -157,6 +175,16 @@ export default function CourseLectureInterfacePage({
         if (!activeLessonId && firstLessonId) {
           setActiveLessonId(firstLessonId);
         }
+
+        // Fetch user entitlements in background
+        try {
+          const entRes = await getMyEntitlements();
+          if (entRes.success && entRes.data) {
+            setUserEntitlement(entRes.data);
+          }
+        } catch {
+          // Unauthenticated or guest
+        }
       } else {
         setError('Course not found or is currently unavailable.');
       }
@@ -209,9 +237,8 @@ export default function CourseLectureInterfacePage({
     } catch (err) {
       const apiErr = err as ApiError;
       if (apiErr.statusCode === 402) {
-        setEnrollmentError(
-          'Enrollment in premium tracks requires active billing checkout (Payment Gateway integration pending M4). Thank you for your patience!'
-        );
+        // Open checkout modal for premium course purchase
+        setIsCheckoutModalOpen(true);
       } else {
         setEnrollmentError(apiErr.message || 'Failed to enroll in course. Please try again.');
       }
@@ -219,6 +246,87 @@ export default function CourseLectureInterfacePage({
       setIsEnrolling(false);
     }
   };
+
+  // Handle Checkout Initiation: POST /api/v1/monetization/checkout/session
+  const handleInitiateCourseCheckout = async () => {
+    if (!course) return;
+
+    setIsCreatingCheckout(true);
+    setCheckoutError(null);
+
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const successUrl = `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}&course_id=${encodeURIComponent(course.id)}`;
+      const cancelUrl = `${origin}/checkout/cancel?course_id=${encodeURIComponent(course.id)}`;
+
+      const res = await createCheckoutSession({
+        course_id: course.id,
+        provider: selectedProvider,
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+      });
+
+      if (res.success && res.data?.checkout_url) {
+        const checkoutUrl = res.data.checkout_url;
+        // Verify checkout URL before navigating to prevent Open Redirect
+        if (isSafeCheckoutUrl(checkoutUrl)) {
+          window.location.href = checkoutUrl;
+        } else {
+          setCheckoutError('Security Error: Received untrusted payment checkout gateway destination.');
+        }
+      } else {
+        setCheckoutError('Failed to initialize checkout session. Please try again.');
+      }
+    } catch (err) {
+      const apiErr = err as ApiError;
+      setCheckoutError(apiErr.message || 'Payment provider service unreachable. Please retry shortly.');
+    } finally {
+      setIsCreatingCheckout(false);
+    }
+  };
+
+  // Focus Mode & Course Player Keyboard Shortcuts (Batch 2 & Batch 5)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Do not hijack typing in inputs, textareas, editable regions, dialogs or unrelated controls
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('[role="dialog"]') ||
+          target.closest('input, textarea, select'))
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape' && isFocusMode) {
+        e.preventDefault();
+        setIsFocusMode(false);
+        return;
+      }
+
+      // Video Player Shortcuts: Space / k (Play/Pause), f (Focus Mode), Arrows (Seek)
+      if (e.key === ' ' || e.key === 'k' || e.key === 'K') {
+        e.preventDefault();
+        setIsPlaying((prev) => !prev);
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setIsFocusMode((prev) => !prev);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setCurrentProgressSec((prev) => Math.max(0, prev - 5));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setCurrentProgressSec((prev) => Math.min(videoDurationSec || 300, prev + 5));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFocusMode, videoDurationSec]);
 
   // Handle Toggle Lesson Complete: POST /api/v1/lessons/:id/progress
   const handleToggleLessonComplete = async (lessonId: string) => {
@@ -254,6 +362,9 @@ export default function CourseLectureInterfacePage({
               }
             : null
         );
+        if (newStatus) {
+          toast.success('Lesson marked as completed! Progress updated.', { title: 'Progress Saved' });
+        }
       }
     } catch (err) {
       // Rollback optimistic update
@@ -263,6 +374,7 @@ export default function CourseLectureInterfacePage({
       }));
       const apiErr = err as ApiError;
       setEnrollmentError(apiErr.message || 'Failed to update progress.');
+      toast.error(apiErr.message || 'Failed to update progress. Changes rolled back.', { title: 'Network Error' });
     } finally {
       setIsTogglingProgress(false);
     }
@@ -677,20 +789,52 @@ export default function CourseLectureInterfacePage({
   const instructorInstitution =
     course.instructor?.institution || course.instructor?.headline || 'Learnova Academy';
 
+  // Entitlement Rule Alignment:
+  // Free courses or users with active ENTERPRISE tier have platform-wide access.
+  // Individual premium course access requires verified purchase or ENTERPRISE entitlement.
+  const hasAccessEntitlement =
+    course.tier === 'FREE' ||
+    !course.price_cents ||
+    (userEntitlement?.status === 'ACTIVE' && userEntitlement.tier === 'ENTERPRISE');
+
   return (
     <AppShell>
-      <div className="space-y-6 max-w-7xl mx-auto pb-16">
+      <div className={cn("space-y-6 pb-16 transition-all", isFocusMode ? "max-w-full px-2" : "max-w-7xl mx-auto")}>
+        {/* Focus Mode Sticky Banner */}
+        {isFocusMode && (
+          <div className="sticky top-2 z-40 bg-surface-card/95 backdrop-blur-md border border-brand-indigo-500/40 px-4 py-2.5 flex items-center justify-between rounded-2xl shadow-xl mb-4 transition-all animate-in fade-in">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Badge variant="ai" className="text-[10px] shrink-0">Focus Mode</Badge>
+              <span className="text-xs font-semibold text-white truncate max-w-md">{activeLesson?.title || course.title}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsFocusMode(false)}
+                leftIcon={<Minimize2 className="w-3.5 h-3.5" />}
+                className="text-xs border-surface-border hover:bg-surface-elevated text-slate-200"
+              >
+                Exit Focus (Esc)
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Navigation Breadcrumbs */}
+        <Breadcrumbs
+          items={[
+            { label: 'Home', href: '/dashboard' },
+            { label: 'Courses', href: '/courses' },
+            { label: course.title },
+          ]}
+          className="mb-1"
+        />
+
         {/* Course Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-surface-border/60">
           <div className="space-y-1 max-w-3xl">
             <div className="flex items-center gap-2 flex-wrap">
-              <Link
-                href="/courses"
-                className="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition-colors"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" /> All Courses
-              </Link>
-              <span className="text-slate-600">/</span>
               <Badge variant={course.tier === 'FREE' ? 'secondary' : 'tier'}>
                 {course.tier} Track
               </Badge>
@@ -723,7 +867,17 @@ export default function CourseLectureInterfacePage({
           </div>
 
           {/* Enrollment / Progress Actions Header */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            <Button
+              size="sm"
+              variant={isFocusMode ? 'primary' : 'secondary'}
+              onClick={() => setIsFocusMode(!isFocusMode)}
+              leftIcon={isFocusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              title={isFocusMode ? 'Exit Focus Mode (Esc)' : 'Enter Focus Mode'}
+              aria-pressed={isFocusMode}
+            >
+              {isFocusMode ? 'Exit Focus' : 'Focus Mode'}
+            </Button>
             {isEnrolled ? (
               <>
                 <div className="min-w-[140px] hidden md:block">
@@ -751,11 +905,17 @@ export default function CourseLectureInterfacePage({
                 size="md"
                 variant="primary"
                 isLoading={isEnrolling}
-                onClick={handleEnroll}
+                onClick={
+                  !hasAccessEntitlement
+                    ? () => setIsCheckoutModalOpen(true)
+                    : handleEnroll
+                }
               >
                 {course.tier === 'FREE' || !course.price_cents
                   ? 'Enroll for Free'
-                  : `Enroll in Track ($${(course.price_cents / 100).toFixed(2)})`}
+                  : hasAccessEntitlement
+                  ? 'Start Course (Enterprise)'
+                  : `Purchase Course ($${(course.price_cents / 100).toFixed(2)})`}
               </Button>
             )}
           </div>
@@ -862,10 +1022,21 @@ export default function CourseLectureInterfacePage({
                     <p className="text-xs text-slate-300">
                       This lecture is protected for enrolled students. Enroll to access video lectures, verified code labs, and milestone exercises.
                     </p>
-                    <Button size="sm" variant="primary" onClick={handleEnroll} isLoading={isEnrolling}>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={
+                        !hasAccessEntitlement
+                          ? () => setIsCheckoutModalOpen(true)
+                          : handleEnroll
+                      }
+                      isLoading={isEnrolling}
+                    >
                       {course.tier === 'FREE' || !course.price_cents
                         ? 'Enroll for Free'
-                        : `Enroll in Track ($${(course.price_cents / 100).toFixed(2)})`}
+                        : hasAccessEntitlement
+                        ? 'Start Course (Enterprise)'
+                        : `Purchase Course ($${(course.price_cents / 100).toFixed(2)})`}
                     </Button>
                   </div>
                 ) : allLessons.length === 0 ? (
@@ -1289,8 +1460,11 @@ export default function CourseLectureInterfacePage({
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                             <div className="p-3 rounded-lg bg-surface-subtle border border-surface-border">
                               <span className="text-[10px] font-mono text-slate-400">OVERALL RETENTION</span>
-                              <div className="text-xl font-bold text-white mt-1">
-                                {adaptiveData.overall_mastery_percentage}%
+                              <div className="flex items-center justify-between mt-1">
+                                <span className="text-xl font-bold text-white">
+                                  {adaptiveData.overall_mastery_percentage}%
+                                </span>
+                                <MasteryBadge masteryPercentage={adaptiveData.overall_mastery_percentage} className="text-[9px]" />
                               </div>
                             </div>
                             <div className="p-3 rounded-lg bg-surface-subtle border border-surface-border">
@@ -1899,6 +2073,120 @@ export default function CourseLectureInterfacePage({
             </Card>
           </div>
         </div>
+
+        {/* Premium Course Checkout Modal (M6.4) */}
+        {course && (
+          <Dialog
+            isOpen={isCheckoutModalOpen}
+            onClose={() => setIsCheckoutModalOpen(false)}
+            title="Unlock Premium Course Track"
+            description="Complete checkout to gain lifetime access to video lectures, verified code labs, and certification."
+            maxWidth="md"
+          >
+            <div className="space-y-5 pt-2">
+              {checkoutError && (
+                <div className="p-3 bg-red-950/40 border border-red-500/30 text-red-300 text-xs rounded-xl flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{checkoutError}</span>
+                </div>
+              )}
+
+              {/* Course Order Summary */}
+              <div className="p-4 rounded-xl bg-surface-subtle border border-surface-border space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-400">Course Track</span>
+                  <span className="font-semibold text-white truncate max-w-[240px]">{course.title}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-400">Access Level</span>
+                  <span className="font-mono text-amber-400">Lifetime Premium Access</span>
+                </div>
+                <div className="pt-2 border-t border-surface-border flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-300">Total Due</span>
+                  <span className="text-lg font-bold text-white font-mono">
+                    ${((course.price_cents || 0) / 100).toFixed(2)} USD
+                  </span>
+                </div>
+              </div>
+
+              {/* Payment Provider Selection */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-300">
+                  Select Secure Payment Provider
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProvider('STRIPE')}
+                    className={`p-3 rounded-xl border text-center transition-all ${
+                      selectedProvider === 'STRIPE'
+                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
+                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">Stripe</div>
+                    <div className="text-[10px] text-slate-400">Cards & Apple Pay</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProvider('LEMON_SQUEEZY')}
+                    className={`p-3 rounded-xl border text-center transition-all ${
+                      selectedProvider === 'LEMON_SQUEEZY'
+                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
+                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">Lemon Squeezy</div>
+                    <div className="text-[10px] text-slate-400">Global Tax Compliant</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProvider('RAZORPAY')}
+                    className={`p-3 rounded-xl border text-center transition-all ${
+                      selectedProvider === 'RAZORPAY'
+                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
+                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">Razorpay</div>
+                    <div className="text-[10px] text-slate-400">UPI, NetBanking & Cards</div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Security Notice */}
+              <div className="p-3 bg-surface-elevated/40 border border-surface-border rounded-xl text-[11px] text-slate-400 flex items-start gap-2">
+                <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <span>
+                  Payments are encrypted end-to-end. You will be redirected to the provider&apos;s verified checkout gateway.
+                </span>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-surface-border">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isCreatingCheckout}
+                  onClick={() => setIsCheckoutModalOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isCreatingCheckout}
+                  onClick={handleInitiateCourseCheckout}
+                >
+                  Proceed to Checkout (${((course.price_cents || 0) / 100).toFixed(2)})
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+        )}
       </div>
     </AppShell>
   );

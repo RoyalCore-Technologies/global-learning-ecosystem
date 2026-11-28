@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
-import { TABLES, STORAGE_BUCKETS, SECURITY_FUNCTIONS, SOCIAL_FUNCTIONS, LEARNING_FUNCTIONS, CREATOR_COMMUNITY_FUNCTIONS } from './index.js';
+import { TABLES, MONETIZATION_TABLES, STORAGE_BUCKETS, SECURITY_FUNCTIONS, SOCIAL_FUNCTIONS, LEARNING_FUNCTIONS, CREATOR_COMMUNITY_FUNCTIONS } from './index.js';
 
 describe('Learnova Database Migrations & Safety Suite', () => {
   const migrationsDir = path.resolve(__dirname, '../migrations');
@@ -148,11 +148,61 @@ describe('Learnova Database Migrations & Safety Suite', () => {
     expect(sql009).toContain('ai_safety_events_select');
   });
 
+  it('verifies migration 010 implements monetization webhook idempotency, user entitlements, and payment transactions', () => {
+    const migration010Path = path.join(migrationsDir, '010_monetization_webhooks.sql');
+    expect(fs.existsSync(migration010Path)).toBe(true);
+
+    const sql010 = fs.readFileSync(migration010Path, 'utf8');
+    Object.values(MONETIZATION_TABLES).forEach((tableName) => {
+      expect(sql010).toContain(`CREATE TABLE IF NOT EXISTS public.${tableName}`);
+      expect(sql010).toContain(`ALTER TABLE public.${tableName} ENABLE ROW LEVEL SECURITY;`);
+    });
+
+    expect(sql010).toContain('webhook_events_admin_select');
+    expect(sql010).toContain('user_entitlements_select_own');
+    expect(sql010).toContain('payment_transactions_select_own');
+    expect(sql010).toContain('uq_payment_webhook_provider_event');
+  });
+
   it('guarantees zero payment card columns or sensitive secrets in monetization tables', () => {
     const sql002 = fs.readFileSync(migration002Path, 'utf8');
 
     // Forbidden payment card column names (matched with word boundaries)
     const forbiddenColumnRegex = /\b(card_number|credit_card|cvv|cvc|pan|card_expiry|cardholder_name|pin_code)\b/i;
     expect(sql002).not.toMatch(forbiddenColumnRegex);
+  });
+
+  it('verifies migration 012 implements global localization schema, BCP 47 check constraints, and safe rollbacks', () => {
+    const migration012Path = path.join(migrationsDir, '012_global_localization.sql');
+    const rollback012Path = path.join(migrationsDir, '012_global_localization_rollback.sql');
+
+    expect(fs.existsSync(migration012Path)).toBe(true);
+    expect(fs.existsSync(rollback012Path)).toBe(true);
+
+    const sql012 = fs.readFileSync(migration012Path, 'utf8');
+    const rollback012 = fs.readFileSync(rollback012Path, 'utf8');
+
+    // 1. Profiles preferred language
+    expect(sql012).toContain('ADD COLUMN IF NOT EXISTS preferred_language text NOT NULL DEFAULT \'en\'');
+    expect(sql012).toContain('ck_profiles_preferred_language');
+    expect(sql012).toContain('idx_profiles_preferred_language');
+
+    // 2. Courses content language & discovery index
+    expect(sql012).toContain('ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT \'en\'');
+    expect(sql012).toContain('ck_courses_language');
+    expect(sql012).toContain('idx_courses_language');
+    expect(sql012).toContain('idx_courses_discovery_lang');
+
+    // 3. Notifications localization metadata
+    expect(sql012).toContain('ADD COLUMN IF NOT EXISTS template_key text');
+    expect(sql012).toContain('ADD COLUMN IF NOT EXISTS template_params jsonb NOT NULL DEFAULT \'{}\'::jsonb');
+    expect(sql012).toContain('ck_notifications_template_key');
+    expect(sql012).toContain('idx_notifications_template_key');
+
+    // 4. Rollback cleans up added objects
+    expect(rollback012).toContain('DROP COLUMN IF EXISTS preferred_language');
+    expect(rollback012).toContain('DROP COLUMN IF EXISTS language');
+    expect(rollback012).toContain('DROP COLUMN IF EXISTS template_key');
+    expect(rollback012).toContain('DROP COLUMN IF EXISTS template_params');
   });
 });

@@ -8,11 +8,12 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
+import { AvatarStack } from '@/components/ui/avatar-stack';
 import { Dialog } from '@/components/ui/dialog';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import type { Community, CommunityMember, Post, CommunityRole } from '@platform/types';
+import type { Community, CommunityMember, Post, CommunityRole, CommunityChannel, StudyRoom } from '@platform/types';
 import {
   Users,
   Lock,
@@ -42,6 +43,9 @@ export default function CommunityDetailPage() {
   const [community, setCommunity] = useState<(Community & { user_membership?: { role: CommunityRole; joined_at: string } | null }) | null>(null);
   const [members, setMembers] = useState<CommunityMember[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
+  const [channels, setChannels] = useState<CommunityChannel[]>([]);
+  const [activeChannel, setActiveChannel] = useState<string>('discussions');
+  const [studyRooms, setStudyRooms] = useState<StudyRoom[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -343,7 +347,19 @@ export default function CommunityDetailPage() {
                     </Badge>
                   )}
                 </div>
-                <div className="flex items-center gap-3 text-xs text-slate-400">
+                <div className="flex items-center gap-3 text-xs text-slate-400 flex-wrap">
+                  {members.length > 0 && (
+                    <AvatarStack
+                      avatars={members.map((m) => ({
+                        name: m.profile?.display_name || 'Member',
+                        src: m.profile?.avatar_url,
+                        id: m.id,
+                      }))}
+                      max={4}
+                      size="xs"
+                      totalCount={community.member_count}
+                    />
+                  )}
                   <span>{community.member_count} {community.member_count === 1 ? 'member' : 'members'}</span>
                   <span>•</span>
                   <span>Created {new Date(community.created_at).toLocaleDateString()}</span>

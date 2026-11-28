@@ -1,0 +1,110 @@
+name: API Container CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/api/**'
+      - 'packages/config/**'
+      - 'packages/types/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - '.github/workflows/api-container.yml'
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'packages/config/**'
+      - 'packages/types/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - '.github/workflows/api-container.yml'
+
+jobs:
+  build-and-verify:
+    name: Build & Verify API Container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build API Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          tags: platform-api:ci
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run Container & Verify Health
+        run: |
+          echo "Starting API container..."
+          docker run -d \
+            --name api-test-runner \
+            -p 4000:4000 \
+            -e NODE_ENV=production \
+            -e SUPABASE_URL="https://ci-test.supabase.co" \
+            -e SUPABASE_ANON_KEY="ci-mock-anon-key" \
+            platform-api:ci
+
+          echo "Awaiting container readiness..."
+          HEALTHY=0
+          for i in $(seq 1 30); do
+            STATUS=$(docker inspect --format='{{json .State.Health.Status}}' api-test-runner 2>/dev/null || echo '"starting"')
+            if [ "$STATUS" = '"healthy"' ]; then
+              echo "Container is healthy!"
+              HEALTHY=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$HEALTHY" -ne 1 ]; then
+            echo "ERROR: Container failed to become healthy within timeout."
+            echo "=== Container State ==="
+            docker inspect api-test-runner
+            echo "=== Container Logs ==="
+            docker logs api-test-runner
+            docker rm -f api-test-runner 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "Testing /health HTTP endpoint directly..."
+          HTTP_CODE=$(curl -s -o /tmp/health.json -w "%{http_code}" http://127.0.0.1:4000/health)
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "ERROR: /health returned HTTP $HTTP_CODE"
+            cat /tmp/health.json
+            exit 1
+          fi
+          cat /tmp/health.json
+          echo ""
+
+      - name: Verify Graceful Shutdown & Cleanup
+        if: always()
+        run: |
+          if docker ps -a --format '{{.Names}}' | grep -q "^api-test-runner$"; then
+            echo "Testing graceful shutdown via SIGTERM..."
+            docker stop -t 10 api-test-runner || true
+            EXIT_CODE=$(docker inspect --format='{{.State.ExitCode}}' api-test-runner 2>/dev/null || echo "1")
+            echo "Container exited with code: $EXIT_CODE"
+            
+            if [ "$EXIT_CODE" -ne 0 ]; then
+              echo "WARNING: Non-zero exit code on shutdown!"
+              docker logs api-test-runner
+            fi
+
+            echo "Removing container..."
+            docker rm -f api-test-runner 2>/dev/null || true
+          fi

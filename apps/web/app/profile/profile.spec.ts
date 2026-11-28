@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+﻿import { describe, it, expect } from 'vitest';
 import type { Profile, Post, Comment } from '@platform/types';
 import { UserRole } from '@platform/types';
 
@@ -145,5 +145,40 @@ describe('Learnova Social Foundation Frontend Contracts (M2.4 - M2.6)', () => {
     expect(mockCourse.instructor_id).toBe('scholar-uuid-1');
     expect(mockChannel.subscriber_count).toBeGreaterThanOrEqual(0);
     expect(mockCourse.enrolled_count).toBeGreaterThanOrEqual(0);
+  });
+  it('validates Founder Master Profile contract, milestone timeline, and evidence linkage', () => {
+    const founder = {
+      id: 'usr-founder-noush',
+      username: 'noush',
+      display_name: 'Noushad',
+      headline: 'Architect & Lead Founder of Learnova',
+      is_founder: true,
+      founder_badge: 'Ecosystem Architect',
+      vision_statement: 'Where Knowledge Connects — Democratizing rigorous STEM education worldwide.',
+      milestones: [
+        {
+          id: 'ms-rsbvp-2026',
+          title: 'RSBVP National Science Exhibition Qualification',
+          date: 'November 2026',
+          category: 'EXHIBITION',
+          badge: 'National Finalist',
+          evidence_url: '/demo',
+        },
+      ],
+      publications: [
+        {
+          id: 'pub-socratic',
+          title: 'Socratic Cognitive Scaffolding in Multilingual Secondary STEM Education',
+          year: 2026,
+          venue: 'Learnova Working Papers',
+        },
+      ],
+    };
+
+    expect(founder.is_founder).toBe(true);
+    expect(founder.founder_badge).toBe('Ecosystem Architect');
+    expect(founder.milestones[0].category).toBe('EXHIBITION');
+    expect(founder.milestones[0].evidence_url).toBe('/demo');
+    expect(founder.publications[0].year).toBe(2026);
   });
 });

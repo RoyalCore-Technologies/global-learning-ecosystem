@@ -56,3 +56,57 @@ export function Badge({
     </span>
   );
 }
+
+/**
+ * Transparent, documented mastery level thresholds mapping
+ * authoritative adaptive recommendation percentages to textual labels.
+ */
+export function getMasteryLevelLabel(masteryPercentage: number): {
+  label: string;
+  variant: 'success' | 'ai' | 'secondary' | 'warning';
+} {
+  const score = isNaN(masteryPercentage) ? 0 : Math.max(0, Math.min(100, Math.round(masteryPercentage)));
+  if (score >= 85) {
+    return { label: `Mastery: Advanced (${score}%)`, variant: 'success' };
+  }
+  if (score >= 65) {
+    return { label: `Mastery: Proficient (${score}%)`, variant: 'ai' };
+  }
+  if (score >= 40) {
+    return { label: `Mastery: Developing (${score}%)`, variant: 'secondary' };
+  }
+  return { label: `Mastery: Foundational (${score}%)`, variant: 'warning' };
+}
+
+export function MasteryBadge({
+  masteryPercentage,
+  conceptStatus,
+  className,
+  ...props
+}: {
+  masteryPercentage?: number;
+  conceptStatus?: 'LEARNING' | 'REVIEWING' | 'MASTERED' | 'NEEDS_REVISION';
+  className?: string;
+} & React.HTMLAttributes<HTMLSpanElement>) {
+  if (conceptStatus) {
+    const statusMap = {
+      MASTERED: { label: 'Concept Mastered', variant: 'success' as const },
+      REVIEWING: { label: 'Review Due', variant: 'ai' as const },
+      LEARNING: { label: 'Learning Concept', variant: 'secondary' as const },
+      NEEDS_REVISION: { label: 'Needs Practice', variant: 'warning' as const },
+    }[conceptStatus] || { label: conceptStatus, variant: 'secondary' as const };
+
+    return (
+      <Badge variant={statusMap.variant} className={className} {...props}>
+        {statusMap.label}
+      </Badge>
+    );
+  }
+
+  const { label, variant } = getMasteryLevelLabel(masteryPercentage ?? 0);
+  return (
+    <Badge variant={variant} className={className} {...props}>
+      {label}
+    </Badge>
+  );
+}

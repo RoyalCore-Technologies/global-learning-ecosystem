@@ -78,6 +78,15 @@ const config: Config = {
         'emerald-glow': '0 0 20px -5px rgba(16, 185, 129, 0.35)',
         'violet-glow': '0 0 20px -5px rgba(139, 92, 246, 0.35)',
       },
+      keyframes: {
+        shimmer: {
+          '0%': { transform: 'translateX(-100%)' },
+          '100%': { transform: 'translateX(100%)' },
+        },
+      },
+      animation: {
+        shimmer: 'shimmer 2s infinite',
+      },
     },
   },
   plugins: [],

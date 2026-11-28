@@ -2,9 +2,10 @@ export type AiScaffoldingMode = 'SOCRATIC' | 'PROOF' | 'CODE_ANALYSIS' | 'MASTER
 
 export type LearnerLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
 
-export type SupportedLanguage = 'en' | 'es' | 'fr' | 'de' | 'hi' | 'te' | 'zh' | 'ar' | 'ja' | 'pt';
+import type { SupportedLanguage } from './i18n.js';
+export type { SupportedLanguage };
 
-export type LearningAgeGroup = 'CHILD' | 'TEEN' | 'ADULT';
+export type LearningAgeGroup = 'CHILD' | 'TEEN' | 'ADULT' | 'UNKNOWN';
 
 export type AiSafetyCategory =
   | 'SAFE'

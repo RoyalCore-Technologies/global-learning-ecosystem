@@ -2,13 +2,143 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import type { CreateReportDto } from './dto/create-report.dto.js';
 import type { ResolveReportDto } from './dto/resolve-report.dto.js';
-import type { Report, ReportStatus } from '@platform/types';
+import type { Report, ReportStatus, SafetyReportSeverity } from '@platform/types';
+
+export interface ReportsQueueFilter {
+  status?: ReportStatus;
+  severity?: SafetyReportSeverity;
+  is_child_safety_alert?: boolean;
+  assigned_specialist_id?: string;
+}
+
+// Comprehensive multilingual child-safety critical keywords across all 10 registered languages
+const CRITICAL_CHILD_SAFETY_KEYWORDS = [
+  // English
+  'groom',
+  'grooming',
+  'predat',
+  'csam',
+  'exploitation',
+  'self-harm',
+  'suicide',
+  'underage',
+  'minor',
+  'pedophil',
+  'abuse',
+  'child abuse',
+
+  // Spanish (es)
+  'pederast',
+  'pedofili',
+  'abuso infantil',
+  'suicidio',
+  'autolesi',
+  'explotacion infantil',
+  'explotación infantil',
+  'menor de edad',
+  'depredador',
+
+  // French (fr)
+  'pédophil',
+  'pedophil',
+  'prédateur',
+  'predateur',
+  'abus sur mineur',
+  'suicide',
+  'automutilation',
+  'exploitation des enfants',
+  'mineur en danger',
+
+  // German (de)
+  'kindesmissbrauch',
+  'pädophil',
+  'paedophil',
+  'selbstmord',
+  'suizid',
+  'selbstverletzung',
+  'ausbeutung von kindern',
+  'minderjährig',
+  'minderjaehrig',
+
+  // Hindi (hi)
+  'बाल शोषण',
+  'बाल उत्पीड़न',
+  'बाल यौन',
+  'आत्महत्या',
+  'स्वयं को नुकसान',
+  'नाबालिग',
+  'दुर्व्यवहार',
+
+  // Telugu (te)
+  'బాలల లైంగిక వేధింపులు',
+  'ఆత్మహత్య',
+  'స్వీయ హాని',
+  'పిల్లల దుర్వినియోగం',
+  'మైనర్',
+  'పిల్లలపై వేధింపులు',
+
+  // Chinese (zh)
+  '虐待儿童',
+  '恋童',
+  '幼女',
+  '幼童',
+  '自杀',
+  '自残',
+  '剥削儿童',
+  '未成年人',
+  '儿童色情',
+
+  // Arabic (ar)
+  'استغلال الأطفال',
+  'استغلال الاطفال',
+  'اعتداء على الأطفال',
+  'اعتداء على الاطفال',
+  'بيدوفيليا',
+  'انتحار',
+  'إيذاء النفس',
+  'ايذاء النفس',
+  'قاصر',
+  'تحرش بالأطفال',
+
+  // Japanese (ja)
+  '児童虐待',
+  '小児性愛',
+  'ペドフィリア',
+  '自殺',
+  '自傷',
+  '児童搾取',
+  '未成年',
+  '児童ポルノ',
+
+  // Portuguese (pt)
+  'pedofilia',
+  'abuso infantil',
+  'suicídio',
+  'suicidio',
+  'automutilação',
+  'automutilacao',
+  'exploração infantil',
+  'exploracao infantil',
+  'menor de idade',
+  'predador sexual',
+];
+
+function normalizeModerationText(input: string): string {
+  if (!input) return '';
+  return input
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u00A0\u2000-\u200A\u2028\u2029]/g, ' ')
+    .toLowerCase()
+    .trim();
+}
 
 @Injectable()
 export class ModerationService {
@@ -17,8 +147,8 @@ export class ModerationService {
   constructor(private readonly databaseService: DatabaseService) {}
 
   /**
-   * Submits an abuse, misinformation, or academic misconduct report.
-   * Enforces deduplication and self-reporting prohibitions.
+   * Submits an abuse, harassment, safety, or academic misconduct report.
+   * Enforces deduplication, self-reporting prohibitions, and automatic child safety escalation heuristics.
    */
   async createReport(reporterId: string, dto: CreateReportDto): Promise<Report> {
     if (dto.target_type === 'USER' && dto.target_id === reporterId) {
@@ -43,6 +173,60 @@ export class ModerationService {
       );
     }
 
+    // Determine initial severity and child safety alert status
+    let isChildSafetyAlert = dto.is_child_safety_alert === true;
+    let severity: SafetyReportSeverity = dto.severity || 'LOW';
+
+    // Heuristic 1: Multilingual normalized keyword scan in reason
+    const normalizedReason = normalizeModerationText(dto.reason);
+    const hasUrgentKeyword = CRITICAL_CHILD_SAFETY_KEYWORDS.some((kw) =>
+      normalizedReason.includes(kw.toLowerCase())
+    );
+
+    if (hasUrgentKeyword) {
+      isChildSafetyAlert = true;
+      if (severity !== 'CRITICAL') {
+        severity = 'HIGH';
+      }
+    }
+
+    // Heuristic 2: If target is a user or author is a minor, auto-flag child safety alert
+    try {
+      if (dto.target_type === 'USER') {
+        const { data: targetProfile } = await client
+          .from('profiles')
+          .select('age_bracket')
+          .eq('id', dto.target_id)
+          .maybeSingle();
+
+        if (targetProfile && (targetProfile.age_bracket === 'CHILD' || targetProfile.age_bracket === 'TEEN')) {
+          isChildSafetyAlert = true;
+          if (severity === 'LOW') severity = 'MEDIUM';
+        }
+      } else if (dto.target_type === 'MESSAGE') {
+        const { data: msg } = await client
+          .from('messages')
+          .select('sender_id')
+          .eq('id', dto.target_id)
+          .maybeSingle();
+
+        if (msg) {
+          const { data: senderProfile } = await client
+            .from('profiles')
+            .select('age_bracket')
+            .eq('id', msg.sender_id)
+            .maybeSingle();
+
+          if (senderProfile && (senderProfile.age_bracket === 'CHILD' || senderProfile.age_bracket === 'TEEN')) {
+            isChildSafetyAlert = true;
+            if (severity === 'LOW') severity = 'MEDIUM';
+          }
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Non-blocking target inspection error during report creation: ${err}`);
+    }
+
     const { data: newReport, error: insertErr } = await client
       .from('reports')
       .insert({
@@ -51,6 +235,8 @@ export class ModerationService {
         target_id: dto.target_id,
         reason: dto.reason.trim(),
         status: 'PENDING',
+        severity,
+        is_child_safety_alert: isChildSafetyAlert,
       })
       .select()
       .single();
@@ -60,16 +246,34 @@ export class ModerationService {
       throw new InternalServerErrorException('Failed to submit moderation report.');
     }
 
+    // Write audit event if child safety alert was triggered
+    if (isChildSafetyAlert) {
+      await client.from('system_audit_logs').insert({
+        action: 'CHILD_SAFETY_REPORT_FILED',
+        entity_type: dto.target_type,
+        entity_id: dto.target_id,
+        performed_by: reporterId,
+        payload: {
+          report_id: newReport.id,
+          severity,
+          auto_escalated: hasUrgentKeyword,
+        },
+      });
+    }
+
     return newReport as Report;
   }
 
   /**
-   * Retrieves paginated moderation report queue (administrator only).
+   * Retrieves paginated moderation report queue.
+   * Strictly enforces Child Safety Officer segregation and specialist scoping.
    */
   async getReportsQueue(
     page: number = 1,
     limit: number = 20,
-    status?: ReportStatus
+    filters?: ReportsQueueFilter,
+    callerId?: string,
+    isChildSafetyOfficer?: boolean
   ): Promise<{ data: Report[]; total: number; page: number; limit: number }> {
     const client = this.databaseService.getClient();
     const from = (page - 1) * limit;
@@ -79,11 +283,36 @@ export class ModerationService {
       .from('reports')
       .select('*, reporter:reporter_id(id, username, display_name, avatar_url)', { count: 'exact' });
 
-    if (status) {
-      query = query.eq('status', status);
+    // SEC-P2-01 & Specialist Queue Scoping:
+    if (isChildSafetyOfficer) {
+      // Child Safety Officers have platform-wide safeguarding authority
+      if (filters?.is_child_safety_alert !== undefined) {
+        query = query.eq('is_child_safety_alert', filters.is_child_safety_alert);
+      }
+      if (filters?.assigned_specialist_id) {
+        query = query.eq('assigned_specialist_id', filters.assigned_specialist_id);
+      }
+    } else if (callerId && filters?.assigned_specialist_id === callerId) {
+      // Authorized assigned specialist: can access reports explicitly assigned to their UUID
+      query = query.eq('assigned_specialist_id', callerId);
+      if (filters?.is_child_safety_alert !== undefined) {
+        query = query.eq('is_child_safety_alert', filters.is_child_safety_alert);
+      }
+    } else {
+      // General administrators and moderators without CSO status: strictly restricted to non-child-safety reports
+      query = query.eq('is_child_safety_alert', false);
+    }
+
+    if (filters?.status) {
+      query = query.eq('status', filters.status);
+    }
+
+    if (filters?.severity) {
+      query = query.eq('severity', filters.severity);
     }
 
     const { data: reports, count, error } = await query
+      .order('is_child_safety_alert', { ascending: false })
       .order('created_at', { ascending: false })
       .range(from, to);
 
@@ -101,12 +330,42 @@ export class ModerationService {
   }
 
   /**
-   * Resolves a moderation report and executes automated auditable enforcement actions (administrator only).
+   * Retrieves single report by ID with strict child safety authorization check.
    */
-  async resolveReport(
+  async getReportById(reportId: string, callerId: string, isChildSafetyOfficer: boolean): Promise<Report> {
+    const client = this.databaseService.getClient();
+
+    const { data: report, error } = await client
+      .from('reports')
+      .select('*, reporter:reporter_id(id, username, display_name, avatar_url)')
+      .eq('id', reportId)
+      .single();
+
+    if (error || !report) {
+      throw new NotFoundException('Report not found.');
+    }
+
+    // SEC-P2-01: Access to child safety reports is restricted to CSOs or the assigned specialist
+    if (
+      report.is_child_safety_alert &&
+      !isChildSafetyOfficer &&
+      report.assigned_specialist_id !== callerId
+    ) {
+      throw new ForbiddenException(
+        'Access Denied: Child Safety Officer or assigned specialist authorization required to inspect this case.'
+      );
+    }
+
+    return report as Report;
+  }
+
+  /**
+   * Assigns a safety specialist to a specific report (CSO only).
+   */
+  async assignSpecialist(
     reportId: string,
-    adminId: string,
-    dto: ResolveReportDto
+    specialistId: string,
+    assignerId: string
   ): Promise<Report> {
     const client = this.databaseService.getClient();
 
@@ -120,30 +379,145 @@ export class ModerationService {
       throw new NotFoundException('Report not found.');
     }
 
-    // 1. Update report resolution record
     const { data: updatedReport, error: updateErr } = await client
       .from('reports')
       .update({
-        status: dto.status,
-        resolved_by: adminId,
-        resolved_at: new Date().toISOString(),
-        resolution_notes: dto.resolution_notes?.trim() || null,
+        assigned_specialist_id: specialistId,
+        status: report.status === 'PENDING' ? 'INVESTIGATING' : report.status,
       })
       .eq('id', reportId)
       .select()
       .single();
 
     if (updateErr || !updatedReport) {
-      this.logger.error(`Failed to resolve report: ${updateErr?.message}`);
-      throw new InternalServerErrorException('Failed to update report resolution.');
+      this.logger.error(`Failed to assign specialist: ${updateErr?.message}`);
+      throw new InternalServerErrorException('Failed to assign specialist.');
     }
 
-    // 2. Execute enforcement action if requested
+    await client.from('system_audit_logs').insert({
+      action: 'ASSIGN_REPORT_SPECIALIST',
+      entity_type: report.target_type,
+      entity_id: report.target_id,
+      performed_by: assignerId,
+      payload: {
+        report_id: reportId,
+        specialist_id: specialistId,
+      },
+    });
+
+    return updatedReport as Report;
+  }
+
+  /**
+   * Resolves a moderation report and executes automated auditable enforcement actions.
+   * SEC-P2-03: Captures immutable forensic evidence snapshot before destructive content redaction.
+   */
+  async resolveReport(
+    reportId: string,
+    moderatorId: string,
+    dto: ResolveReportDto,
+    isChildSafetyOfficer?: boolean
+  ): Promise<Report> {
+    const client = this.databaseService.getClient();
+
+    const { data: report, error: findErr } = await client
+      .from('reports')
+      .select('*')
+      .eq('id', reportId)
+      .single();
+
+    if (findErr || !report) {
+      throw new NotFoundException('Report not found.');
+    }
+
+    // SEC-P2-01: Child safety alerts require CSO status or assigned specialist authorization
+    if (
+      report.is_child_safety_alert &&
+      !isChildSafetyOfficer &&
+      report.assigned_specialist_id !== moderatorId
+    ) {
+      throw new ForbiddenException(
+        'Access Denied: Resolving child safety alerts requires Child Safety Officer authorization.'
+      );
+    }
+
+    // SEC-P2-03: Evidence Preservation Pre-Action
+    // Before removing content, create a protected forensic evidence snapshot in system_audit_logs
     if (dto.action === 'REMOVE_CONTENT') {
-      if (report.target_type === 'POST') {
-        await client.from('posts').update({ status: 'REMOVED' }).eq('id', report.target_id);
+      if (report.target_type === 'MESSAGE') {
+        const { data: originalMessage, error: msgFetchErr } = await client
+          .from('messages')
+          .select('id, conversation_id, sender_id, content, is_edited, created_at, updated_at')
+          .eq('id', report.target_id)
+          .single();
+
+        if (msgFetchErr || !originalMessage) {
+          this.logger.error(`Failed to retrieve target message for evidence snapshot: ${msgFetchErr?.message}`);
+          throw new InternalServerErrorException(
+            'Evidence Preservation Failure: Target message could not be retrieved. Aborting content removal.'
+          );
+        }
+
+        // Snapshot original message content into immutable system audit logs
+        const { data: evidenceLog, error: snapshotErr } = await client
+          .from('system_audit_logs')
+          .insert({
+            action: 'FORENSIC_EVIDENCE_SNAPSHOT',
+            entity_type: 'MESSAGE',
+            entity_id: originalMessage.id,
+            performed_by: moderatorId,
+            payload: {
+              report_id: reportId,
+              conversation_id: originalMessage.conversation_id,
+              sender_id: originalMessage.sender_id,
+              original_content: originalMessage.content,
+              original_created_at: originalMessage.created_at,
+              redacted_at: new Date().toISOString(),
+              moderation_reason: report.reason,
+              is_child_safety_alert: report.is_child_safety_alert,
+              severity: report.severity,
+            },
+          })
+          .select('id')
+          .single();
+
+        if (snapshotErr || !evidenceLog) {
+          this.logger.error(`Forensic evidence snapshot failed: ${snapshotErr?.message}`);
+          throw new InternalServerErrorException(
+            'Evidence Preservation Failure: Aborting content removal to prevent evidence destruction.'
+          );
+        }
+
+        // After successful evidence snapshot, redact message content
+        await client
+          .from('messages')
+          .update({ content: '[Message removed by moderation]', is_edited: true })
+          .eq('id', report.target_id);
       } else if (report.target_type === 'COMMENT') {
+        const { data: originalComment } = await client
+          .from('comments')
+          .select('*')
+          .eq('id', report.target_id)
+          .single();
+
+        if (originalComment) {
+          await client.from('system_audit_logs').insert({
+            action: 'FORENSIC_EVIDENCE_SNAPSHOT',
+            entity_type: 'COMMENT',
+            entity_id: originalComment.id,
+            performed_by: moderatorId,
+            payload: {
+              report_id: reportId,
+              original_content: originalComment.content,
+              author_id: originalComment.author_id,
+              post_id: originalComment.post_id,
+              redacted_at: new Date().toISOString(),
+            },
+          });
+        }
         await client.from('comments').delete().eq('id', report.target_id);
+      } else if (report.target_type === 'POST') {
+        await client.from('posts').update({ status: 'REMOVED' }).eq('id', report.target_id);
       } else if (report.target_type === 'COMMUNITY') {
         await client.from('communities').delete().eq('id', report.target_id);
       }
@@ -153,20 +527,76 @@ export class ModerationService {
       }
     }
 
-    // 3. Write immutable forensic system audit record
+    // Update report resolution record
+    const updatePayload: Record<string, unknown> = {
+      status: dto.status,
+      resolved_by: moderatorId,
+      resolved_at: new Date().toISOString(),
+      resolution_notes: dto.resolution_notes?.trim() || null,
+    };
+
+    if (dto.assigned_specialist_id) {
+      updatePayload.assigned_specialist_id = dto.assigned_specialist_id;
+    }
+
+    const { data: updatedReport, error: updateErr } = await client
+      .from('reports')
+      .update(updatePayload)
+      .eq('id', reportId)
+      .select()
+      .single();
+
+    if (updateErr || !updatedReport) {
+      this.logger.error(`Failed to resolve report: ${updateErr?.message}`);
+      throw new InternalServerErrorException('Failed to update report resolution.');
+    }
+
+    // Final resolution audit log
     await client.from('system_audit_logs').insert({
       action: 'RESOLVE_MODERATION_REPORT',
       entity_type: report.target_type,
       entity_id: report.target_id,
-      performed_by: adminId,
+      performed_by: moderatorId,
       payload: {
         report_id: reportId,
         status: dto.status,
         action: dto.action || 'NONE',
         notes: dto.resolution_notes || null,
+        is_child_safety_alert: report.is_child_safety_alert,
       },
     });
 
     return updatedReport as Report;
+  }
+
+  /**
+   * Retrieves preserved forensic evidence snapshot for authorized Child Safety Officers only.
+   */
+  async getForensicEvidence(reportId: string, officerId: string): Promise<Record<string, unknown>> {
+    const client = this.databaseService.getClient();
+
+    const { data: evidenceLog, error } = await client
+      .from('system_audit_logs')
+      .select('*')
+      .eq('action', 'FORENSIC_EVIDENCE_SNAPSHOT')
+      .filter('payload->>report_id', 'eq', reportId)
+      .maybeSingle();
+
+    if (error || !evidenceLog) {
+      throw new NotFoundException('No forensic evidence snapshot found for this report.');
+    }
+
+    // Audit access to sensitive evidence
+    await client.from('system_audit_logs').insert({
+      action: 'FORENSIC_EVIDENCE_ACCESSED',
+      entity_type: 'REPORT',
+      entity_id: reportId,
+      performed_by: officerId,
+      payload: {
+        timestamp: new Date().toISOString(),
+      },
+    });
+
+    return evidenceLog.payload as Record<string, unknown>;
   }
 }

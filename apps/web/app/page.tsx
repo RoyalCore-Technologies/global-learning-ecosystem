@@ -93,6 +93,12 @@ export default function HomePage() {
         </div>
 
         <div className="flex items-center gap-3">
+          <Link href="/demo">
+            <Button size="sm" variant="outline" className="border-brand-indigo-500/50 text-brand-indigo-300 hover:bg-brand-indigo-950/40">
+              <Sparkles className="w-3.5 h-3.5 me-1.5 text-brand-indigo-400" />
+              RSBVP Demo
+            </Button>
+          </Link>
           <Link href="/auth/login">
             <Button size="sm" variant="ghost">
               Sign In
@@ -130,14 +136,14 @@ export default function HomePage() {
           </p>
 
           <div className="pt-4 flex flex-wrap items-center justify-center gap-4">
-            <Link href="/dashboard">
-              <Button size="lg" rightIcon={<ArrowRight className="w-5 h-5" />}>
-                Enter Learner Dashboard
+            <Link href="/demo">
+              <Button size="lg" className="bg-gradient-to-r from-brand-indigo-600 via-brand-violet-600 to-brand-cyan-600 hover:from-brand-indigo-500 hover:to-brand-cyan-500 shadow-xl shadow-brand-indigo-950/50" rightIcon={<ArrowRight className="w-5 h-5" />}>
+                Launch Exhibition Demo (RSBVP)
               </Button>
             </Link>
-            <Link href="/explore">
-              <Button size="lg" variant="secondary" leftIcon={<Compass className="w-5 h-5" />}>
-                Browse Knowledge Feed
+            <Link href="/dashboard">
+              <Button size="lg" variant="secondary" leftIcon={<Sparkles className="w-5 h-5 text-brand-indigo-400" />}>
+                Learner Dashboard
               </Button>
             </Link>
           </div>

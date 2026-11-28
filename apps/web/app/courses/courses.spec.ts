@@ -659,4 +659,108 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
       expect(res.data[0].language).toBe('es');
     });
   });
+
+  describe('Course Monetization & Checkout Integration (M6.4)', () => {
+    it('creates checkout session for premium course purchase', async () => {
+      const mockCheckoutResponse = {
+        session_id: 'cs_stripe_course_purchase_99',
+        checkout_url: 'https://checkout.stripe.com/c/pay/cs_stripe_course_purchase_99',
+        provider: 'STRIPE',
+        amount_cents: 4900,
+        currency: 'USD',
+        product_name: 'Advanced Distributed Systems',
+      };
+
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          data: mockCheckoutResponse,
+        }),
+      });
+
+      const res = await apiClient<any>('monetization/checkout/session', {
+        method: 'POST',
+        body: JSON.stringify({
+          course_id: 'c-premium-100',
+          provider: 'STRIPE',
+          success_url: '/checkout/success?session_id={CHECKOUT_SESSION_ID}',
+          cancel_url: '/checkout/cancel',
+        }),
+      });
+
+      expect(res.success).toBe(true);
+      expect(res.data.session_id).toBe('cs_stripe_course_purchase_99');
+      expect(res.data.amount_cents).toBe(4900);
+      expect(res.data.checkout_url).toContain('checkout.stripe.com');
+    });
+
+    it('retrieves user entitlements to verify subscription access against premium courses', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            id: 'ent-pro-1',
+            user_id: 'u-scholar',
+            tier: 'PRO_LEARNER',
+            features: ['pro_courses', 'ai_companion'],
+            status: 'ACTIVE',
+            updated_at: '2026-11-14T00:00:00Z',
+          },
+        }),
+      });
+
+      const res = await apiClient<any>('monetization/entitlements/me');
+      expect(res.success).toBe(true);
+      expect(res.data.tier).toBe('PRO_LEARNER');
+      expect(res.data.features).toContain('pro_courses');
+    });
+
+    it('recognizes existing enrollment and allows immediate access without checkout', async () => {
+      // When a user already purchased or enrolled, user_enrollment is returned populated
+      const mockCourseWithEnrollment: Course = {
+        id: 'c-purchased-course',
+        instructor_id: 'inst-1',
+        title: 'Advanced Formal Methods',
+        slug: 'advanced-formal-methods',
+        description: 'TLA+ and Coq proof assistants.',
+        level: 'ADVANCED',
+        tier: 'PREMIUM',
+        price_cents: 9900,
+        is_published: true,
+        enrolled_count: 50,
+        rating: 4.9,
+        reviews_count: 12,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        user_enrollment: {
+          id: 'enr-existing-1',
+          user_id: 'usr-buyer-42',
+          course_id: 'c-purchased-course',
+          progress_percentage: 15,
+          enrolled_at: '2026-11-14T00:00:00Z',
+        },
+      };
+
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: mockCourseWithEnrollment,
+        }),
+      });
+
+      const res = await apiClient<Course>('courses/c-purchased-course');
+      expect(res.success).toBe(true);
+      expect(res.data.user_enrollment).toBeDefined();
+      expect(res.data.user_enrollment?.id).toBe('enr-existing-1');
+      // The presence of user_enrollment allows immediate access (isEnrolled = true, no purchase required)
+      const isEnrolled = !!res.data.user_enrollment;
+      expect(isEnrolled).toBe(true);
+    });
+  });
 });

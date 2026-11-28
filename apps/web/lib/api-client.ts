@@ -1,5 +1,6 @@
 import { getSupabaseBrowserClient } from './supabase/client';
-import type { ApiResponse, AiStreamChunk } from '@platform/types';
+import { isDemoModeActive, resolveDemoRequest } from './demo/demo-service';
+import type { ApiResponse, AiStreamChunk, AiQueryResponseDto } from '@platform/types';
 
 export class ApiError extends Error {
   constructor(
@@ -65,6 +66,18 @@ export async function apiClient<T = unknown>(
   endpoint: string,
   options: ApiClientOptions = {}
 ): Promise<ApiResponse<T>> {
+  // RSBVP Exhibition Demo Mode: Intercept supported endpoints offline
+  if (isDemoModeActive()) {
+    try {
+      const demoResponse = await resolveDemoRequest<T>(endpoint, options);
+      if (demoResponse !== null) {
+        return demoResponse;
+      }
+    } catch (err) {
+      console.warn('[Learnova Demo] Error resolving demo request:', err);
+    }
+  }
+
   const { skipAuth = false, headers: customHeaders, ...fetchOptions } = options;
   const headers = await buildApiHeaders(skipAuth, customHeaders);
   const url = resolveApiUrl(endpoint);
@@ -153,6 +166,34 @@ export async function streamAiClient(
   onChunk: (chunk: AiStreamChunk) => void,
   signal?: AbortSignal
 ): Promise<void> {
+  // RSBVP Exhibition Demo Mode: Provide progressive token streaming offline
+  if (isDemoModeActive()) {
+    try {
+      const demoResponse = await resolveDemoRequest<AiQueryResponseDto>(endpoint, {
+        body: JSON.stringify(body),
+      });
+      if (demoResponse && demoResponse.data) {
+        const resp = demoResponse.data;
+        onChunk({ event: 'session', session_id: 'demo-session-rsbvp' });
+        // Stream in small token chunks for progressive UI rendering
+        const words = resp.text.split(' ');
+        for (let i = 0; i < words.length; i += 3) {
+          if (signal?.aborted) return;
+          const chunk = words.slice(i, i + 3).join(' ') + ' ';
+          onChunk({ event: 'delta', delta: chunk });
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        onChunk({
+          event: 'complete',
+          response: resp,
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('[Learnova Demo] Error streaming demo AI response:', err);
+    }
+  }
+
   const headers = await buildApiHeaders(false, {
     Accept: 'text/event-stream',
   });

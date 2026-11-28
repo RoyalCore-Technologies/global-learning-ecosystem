@@ -304,4 +304,62 @@ describe('Learnova Creator Studio & Course Authoring Integration (M3.5)', () => 
       });
     });
   });
+
+  describe('Creator Studio Monetization & Payouts (M6.4)', () => {
+    it('retrieves authoritative creator earnings and computes revenue split metrics', async () => {
+      const mockEarnings = {
+        creator_id: 'inst-1',
+        currency: 'USD',
+        total_gross_cents: 10000,
+        total_platform_fee_cents: 1500,
+        total_net_cents: 8500,
+        available_balance_cents: 8500,
+        pending_payout_cents: 0,
+        lifetime_paid_cents: 0,
+        payout_records: [
+          {
+            id: 'payout-101',
+            creator_id: 'inst-1',
+            amount_cents: 5000,
+            currency: 'USD',
+            status: 'PAID',
+            created_at: '2026-11-01T00:00:00Z',
+          },
+        ],
+      };
+
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: mockEarnings,
+        }),
+      });
+
+      const res = await apiClient<any>('monetization/creator/earnings');
+      expect(res.success).toBe(true);
+      expect(res.data.total_net_cents).toBe(8500);
+      expect(res.data.total_platform_fee_cents).toBe(1500);
+      expect(res.data.payout_records).toHaveLength(1);
+      expect(res.data.payout_records[0].status).toBe('PAID');
+    });
+
+    it('rejects unverified creators with 403 Forbidden', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          statusCode: 403,
+          error: 'Forbidden',
+          message: 'Access Denied: Financial and earnings analytics require verified credentials.',
+        }),
+      });
+
+      await expect(apiClient('monetization/creator/earnings')).rejects.toMatchObject({
+        statusCode: 403,
+        message: expect.stringContaining('Financial and earnings analytics require verified credentials'),
+      });
+    });
+  });
 });

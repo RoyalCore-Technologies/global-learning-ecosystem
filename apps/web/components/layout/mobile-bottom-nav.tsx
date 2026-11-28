@@ -4,35 +4,37 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { useI18n } from '@/lib/i18n';
 import { LayoutDashboard, Compass, GraduationCap, Users, Sparkles } from 'lucide-react';
 
 export function MobileBottomNav() {
   const pathname = usePathname();
+  const { t } = useI18n();
 
   const navItems = [
     {
-      label: 'Feed',
+      label: t('nav.explore'),
       href: '/explore',
       icon: Compass,
     },
     {
-      label: 'Courses',
+      label: t('nav.courses'),
       href: '/courses',
       icon: GraduationCap,
     },
     {
-      label: 'AI Core',
+      label: t('nav.aiAssistant'),
       href: '/ai-assistant',
       icon: Sparkles,
       isAi: true,
     },
     {
-      label: 'Circles',
+      label: t('nav.communities'),
       href: '/communities',
       icon: Users,
     },
     {
-      label: 'Dashboard',
+      label: t('nav.dashboard'),
       href: '/dashboard',
       icon: LayoutDashboard,
     },

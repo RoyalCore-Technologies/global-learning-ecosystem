@@ -9,9 +9,11 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { User, Mail, Lock, School, ShieldCheck, ArrowRight, Check, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [selectedRole, setSelectedRole] = useState<'STUDENT' | 'BEGINNER'>('STUDENT');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -101,10 +103,10 @@ export default function RegisterPage() {
             <LearnovaLogo size="lg" showTagline />
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight mt-4">
-            Join the Global Learning &amp; Social Ecosystem
+            {t('auth.registerHeading')}
           </h1>
           <p className="text-xs text-slate-400">
-            A knowledge-first platform engineered for academic collaboration, structured courses, and peer review.
+            {t('auth.registerSubtitle')}
           </p>
         </div>
 
@@ -198,7 +200,7 @@ export default function RegisterPage() {
                 {/* Personal Details */}
                 <div className="space-y-3">
                   <Input
-                    label="Full Name / Display Name"
+                    label={t('auth.fullName')}
                     placeholder="Ada Lovelace"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -207,7 +209,7 @@ export default function RegisterPage() {
                   />
 
                   <Input
-                    label="Academic / Work Email"
+                    label={t('auth.email')}
                     type="email"
                     placeholder="ada@university.edu"
                     value={email}
@@ -227,7 +229,7 @@ export default function RegisterPage() {
                   />
 
                   <Input
-                    label="Password"
+                    label={t('auth.password')}
                     type="password"
                     placeholder="At least 8 characters"
                     value={password}
@@ -258,17 +260,17 @@ export default function RegisterPage() {
                   isLoading={isLoading}
                   rightIcon={<ArrowRight className="w-4 h-4" />}
                 >
-                  Create Account &amp; Begin Learning
+                  {isLoading ? t('auth.creatingAccount') : t('auth.createAccountBtn')}
                 </Button>
               </CardContent>
 
               <CardFooter className="justify-center border-t border-surface-border/60 py-4 text-xs text-slate-400">
-                Already have an account?{' '}
+                {t('auth.alreadyHaveAccount')}{' '}
                 <Link
                   href="/auth/login"
                   className="ml-1 font-semibold text-brand-indigo-400 hover:text-brand-indigo-300"
                 >
-                  Sign in
+                  {t('auth.signIn')}
                 </Link>
               </CardFooter>
             </form>

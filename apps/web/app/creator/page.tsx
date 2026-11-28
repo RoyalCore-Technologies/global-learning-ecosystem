@@ -10,8 +10,18 @@ import { Avatar } from '@/components/ui/avatar';
 import { Dialog } from '@/components/ui/dialog';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
 import { apiClient, ApiError } from '@/lib/api-client';
+import { getCreatorEarnings, formatMonetaryAmount } from '@/lib/monetization';
+import { useI18n } from '@/lib/i18n';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import type { Course, CourseModule, Lesson, CourseLevel, ContentTier, CreatorChannel } from '@platform/types';
+import type {
+  Course,
+  CourseModule,
+  Lesson,
+  CourseLevel,
+  ContentTier,
+  CreatorChannel,
+  CreatorEarningsSummary,
+} from '@platform/types';
 import { UserRole } from '@platform/types';
 import {
   Video,
@@ -42,6 +52,7 @@ import {
 } from 'lucide-react';
 
 export default function CreatorPage() {
+  const { language, t } = useI18n();
   const [currentUser, setCurrentUser] = useState<{ id: string; role: string; name: string } | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -49,6 +60,11 @@ export default function CreatorPage() {
 
   // Tab Filter
   const [activeTab, setActiveTab] = useState<'ALL' | 'PUBLISHED' | 'DRAFT'>('ALL');
+
+  // Creator Monetization State (M6.4)
+  const [creatorEarnings, setCreatorEarnings] = useState<CreatorEarningsSummary | null>(null);
+  const [isLoadingEarnings, setIsLoadingEarnings] = useState(false);
+  const [earningsError, setEarningsError] = useState<string | null>(null);
 
   // New Course Modal State
   const [isNewCourseModalOpen, setIsNewCourseModalOpen] = useState(false);
@@ -148,10 +164,43 @@ export default function CreatorPage() {
     if (currentUser?.id) {
       fetchInstructorCourses(currentUser.id);
       fetchMyChannel();
+
+      // Fetch creator earnings if user has creator credentials
+      const isCreatorOrAdmin = [
+        UserRole.EDUCATOR,
+        UserRole.CREATOR,
+        UserRole.RESEARCHER,
+        UserRole.ADMIN,
+      ].includes(currentUser.role as any);
+
+      if (isCreatorOrAdmin) {
+        fetchEarnings();
+      }
     } else {
       setIsLoading(false);
     }
   }, [currentUser, fetchInstructorCourses]);
+
+  // Fetch Creator Earnings: GET /api/v1/monetization/creator/earnings
+  const fetchEarnings = async () => {
+    setIsLoadingEarnings(true);
+    setEarningsError(null);
+    try {
+      const res = await getCreatorEarnings();
+      if (res.success && res.data) {
+        setCreatorEarnings(res.data);
+      }
+    } catch (err) {
+      const apiErr = err as ApiError;
+      if (apiErr.statusCode === 403) {
+        setEarningsError('Financial metrics require verified creator or instructor credentials.');
+      } else {
+        setEarningsError(apiErr.message || 'Unable to retrieve financial metrics at this time.');
+      }
+    } finally {
+      setIsLoadingEarnings(false);
+    }
+  };
 
   // Fetch Creator's Channel
   const fetchMyChannel = async () => {
@@ -477,10 +526,10 @@ export default function CreatorPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-surface-border/60">
           <div>
             <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <Video className="w-6 h-6 text-amber-400" /> Creator Studio &amp; Publishing Dashboard
+              <Video className="w-6 h-6 text-amber-400" /> {t('creator.studioTitle')}
             </h1>
             <p className="text-xs text-slate-400 mt-1">
-              Author certified courses, research monographs, and milestone-driven educational curricula.
+              {t('creator.studioSubtitle')}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -500,7 +549,7 @@ export default function CreatorPage() {
               leftIcon={<PlusCircle className="w-3.5 h-3.5" />}
               onClick={() => setIsNewCourseModalOpen(true)}
             >
-              New Course Track
+              {t('creator.createCourseBtn')}
             </Button>
           </div>
         </div>
@@ -522,7 +571,7 @@ export default function CreatorPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card variant="elevated" className="p-5 space-y-2 border-surface-border">
             <span className="text-xs text-slate-400 flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-brand-indigo-400" /> Total Enrolled Students
+              <Users className="w-4 h-4 text-brand-indigo-400" /> {t('creator.activeStudents')}
             </span>
             <p className="text-2xl font-bold text-white">{totalStudents.toLocaleString()}</p>
             <p className="text-[11px] text-slate-400">Across all published tracks</p>
@@ -542,7 +591,7 @@ export default function CreatorPage() {
 
           <Card variant="elevated" className="p-5 space-y-2 border-surface-border">
             <span className="text-xs text-slate-400 flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-brand-cyan-400" /> Authored Curricula
+              <FileText className="w-4 h-4 text-brand-cyan-400" /> {t('creator.publishedCourses')}
             </span>
             <p className="text-2xl font-bold text-white">{courses.length}</p>
             <p className="text-[11px] text-slate-400">{publishedCount} Published • {courses.length - publishedCount} Drafts</p>
@@ -550,14 +599,133 @@ export default function CreatorPage() {
 
           <Card variant="elevated" className="p-5 space-y-2 border-surface-border">
             <span className="text-xs text-slate-400 flex items-center gap-1.5">
-              <DollarSign className="w-4 h-4 text-amber-400" /> Monetization Status
+              <DollarSign className="w-4 h-4 text-emerald-400" /> {t('creator.tabsEarnings')} (85%)
             </span>
-            <p className="text-2xl font-bold text-white font-mono">
-              {courses.filter((c) => c.tier === 'PREMIUM').length} Premium
+            <p className="text-2xl font-bold text-emerald-400 font-mono">
+              {formatMonetaryAmount(creatorEarnings?.total_net_cents || 0, 'USD', language)}
             </p>
-            <p className="text-[11px] text-slate-400">Checkout gateway opens in M4</p>
+            <p className="text-[11px] text-slate-400">
+              {t('creator.totalRevenue')}: {formatMonetaryAmount(creatorEarnings?.total_gross_cents || 0, 'USD', language)}
+            </p>
           </Card>
         </div>
+
+        {/* Creator Financials & Payouts Breakdown (M6.4) */}
+        {isInstructorRole && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
+              <div>
+                <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+                  <DollarSign className="w-5 h-5 text-emerald-400" /> Monetization &amp; Revenue Analytics
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Authoritative financial accounting under PLATFORM_REVENUE_SPLIT (85% Creator / 15% Platform).
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                isLoading={isLoadingEarnings}
+                onClick={fetchEarnings}
+              >
+                Refresh Earnings
+              </Button>
+            </div>
+
+            {earningsError && (
+              <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-500/30 text-amber-200 text-xs">
+                {earningsError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                <span className="text-[11px] text-slate-400">{t('creator.totalRevenue')}</span>
+                <p className="text-xl font-bold text-white font-mono">
+                  {formatMonetaryAmount(creatorEarnings?.total_gross_cents || 0, 'USD', language)}
+                </p>
+                <p className="text-[10px] text-slate-400">100% Student transactions</p>
+              </Card>
+
+              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                <span className="text-[11px] text-slate-400">Platform Infrastructure (15%)</span>
+                <p className="text-xl font-bold text-slate-300 font-mono">
+                  {formatMonetaryAmount(creatorEarnings?.total_platform_fee_cents || 0, 'USD', language)}
+                </p>
+                <p className="text-[10px] text-slate-400">Hosting, AI compute &amp; streaming</p>
+              </Card>
+
+              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                <span className="text-[11px] text-slate-400">Available Balance</span>
+                <p className="text-xl font-bold text-emerald-400 font-mono">
+                  {formatMonetaryAmount(creatorEarnings?.available_balance_cents || 0, 'USD', language)}
+                </p>
+                <p className="text-[10px] text-emerald-400/80">Ready for scheduled payout</p>
+              </Card>
+
+              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                <span className="text-[11px] text-slate-400">Pending &amp; Paid Disbursals</span>
+                <p className="text-xl font-bold text-white font-mono">
+                  {formatMonetaryAmount(creatorEarnings?.pending_payout_cents || 0, 'USD', language)}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  Lifetime Paid: {formatMonetaryAmount(creatorEarnings?.lifetime_paid_cents || 0, 'USD', language)}
+                </p>
+              </Card>
+            </div>
+
+            {/* Payout Records Table */}
+            <Card variant="elevated" className="p-5 border-surface-border space-y-3">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Recent Disbursals &amp; Payout Records
+              </h3>
+              {creatorEarnings?.payout_records && creatorEarnings.payout_records.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-surface-border text-slate-400">
+                        <th className="py-2">Payout ID</th>
+                        <th className="py-2">Amount</th>
+                        <th className="py-2">Status</th>
+                        <th className="py-2">Initiated</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-surface-border/40 text-slate-200">
+                      {creatorEarnings.payout_records.map((p) => (
+                        <tr key={p.id}>
+                          <td className="py-2 font-mono text-[11px] text-slate-400">{p.id}</td>
+                          <td className="py-2 font-mono font-medium text-white">
+                            {formatMonetaryAmount(p.amount_cents, p.currency, language)}
+                          </td>
+                          <td className="py-2">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
+                                p.status === 'PAID'
+                                  ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
+                                  : p.status === 'PENDING'
+                                  ? 'bg-amber-950/60 text-amber-400 border border-amber-500/30'
+                                  : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {p.status}
+                            </span>
+                          </td>
+                          <td className="py-2 text-slate-400 text-[11px]">
+                            {new Date(p.created_at).toLocaleDateString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 italic py-2">
+                  No previous disbursals recorded. Available earnings accumulate automatically towards the next scheduled settlement cycle.
+                </p>
+              )}
+            </Card>
+          </div>
+        )}
 
         {/* Content Management Table (Real Backend Courses) */}
         <div className="space-y-4">
@@ -586,7 +754,7 @@ export default function CreatorPage() {
                   {tab === 'ALL'
                     ? `All (${courses.length})`
                     : tab === 'PUBLISHED'
-                    ? `Published (${publishedCount})`
+                    ? `${t('creator.tabsCourses')} (${publishedCount})`
                     : `Drafts (${courses.length - publishedCount})`}
                 </button>
               ))}

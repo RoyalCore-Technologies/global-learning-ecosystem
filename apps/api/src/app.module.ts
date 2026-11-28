@@ -16,6 +16,9 @@ import { EnrollmentsModule } from './enrollments/enrollments.module.js';
 import { CommunitiesModule } from './communities/communities.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { AiModule } from './ai/ai.module.js';
+import { MonetizationModule } from './monetization/monetization.module.js';
+import { SafetyModule } from './safety/safety.module.js';
+import { MessagesModule } from './messages/messages.module.js';
 
 @Module({
   imports: [
@@ -43,6 +46,9 @@ import { AiModule } from './ai/ai.module.js';
     CommunitiesModule,
     ChannelsModule,
     AiModule,
+    MonetizationModule,
+    SafetyModule,
+    MessagesModule,
   ],
   providers: [
     {

@@ -15,6 +15,7 @@ describe('Monetization Foundation Database & RLS Tests', () => {
   const migration007 = fs.readFileSync(path.join(migrationsDir, '007_ai_learning_foundation.sql'), 'utf8');
   const migration008 = fs.readFileSync(path.join(migrationsDir, '008_adaptive_learning.sql'), 'utf8');
   const migration009 = fs.readFileSync(path.join(migrationsDir, '009_ai_safety_and_localization.sql'), 'utf8');
+  const migration010 = fs.readFileSync(path.join(migrationsDir, '010_monetization_webhooks.sql'), 'utf8');
 
   const testUserId = '00000000-0000-0000-0000-000000000001';
   const otherUserId = '00000000-0000-0000-0000-000000000002';
@@ -78,7 +79,7 @@ describe('Monetization Foundation Database & RLS Tests', () => {
       $$ LANGUAGE sql IMMUTABLE;
     `);
 
-    // 2. Execute migrations 001 - 009
+    // 2. Execute migrations 001 - 010
     await db.exec(migration001);
     await db.exec(migration002);
     await db.exec(migration003);
@@ -88,6 +89,7 @@ describe('Monetization Foundation Database & RLS Tests', () => {
     await db.exec(migration007);
     await db.exec(migration008);
     await db.exec(migration009);
+    await db.exec(migration010);
 
     // Grant table privileges to authenticated role
     await db.exec(`
@@ -160,6 +162,56 @@ describe('Monetization Foundation Database & RLS Tests', () => {
     await db.exec(`SET LOCAL request.jwt.claim.sub = '${testUserId}';`);
     const learnerResult = await db.query(`SELECT id, amount_cents, status FROM public.creator_payout_records;`);
     expect(learnerResult.rows.length).toBe(0);
+    await db.exec('COMMIT;');
+  });
+
+  it('verifies user_entitlements enforces RLS and restricts access to entitlement owner or admin', async () => {
+    const entitlementId = '33333333-3333-3333-3333-333333333333';
+    await db.query(`
+      INSERT INTO public.user_entitlements (id, user_id, tier, features, status)
+      VALUES ('${entitlementId}', '${testUserId}', 'PRO_LEARNER', ARRAY['pro_courses', 'ai_companion'], 'ACTIVE');
+    `);
+
+    // testUserId can view own entitlement
+    await db.exec('BEGIN;');
+    await db.exec(`SET LOCAL ROLE authenticated;`);
+    await db.exec(`SET LOCAL request.jwt.claim.sub = '${testUserId}';`);
+    const ownResult = await db.query(`SELECT id, tier, status FROM public.user_entitlements;`);
+    expect(ownResult.rows.length).toBe(1);
+    expect((ownResult.rows[0] as any).tier).toBe('PRO_LEARNER');
+    await db.exec('COMMIT;');
+
+    // otherUserId cannot view testUserId's entitlement
+    await db.exec('BEGIN;');
+    await db.exec(`SET LOCAL ROLE authenticated;`);
+    await db.exec(`SET LOCAL request.jwt.claim.sub = '${otherUserId}';`);
+    const otherResult = await db.query(`SELECT id, tier, status FROM public.user_entitlements;`);
+    expect(otherResult.rows.length).toBe(0);
+    await db.exec('COMMIT;');
+  });
+
+  it('verifies payment_webhook_events table restricts access to admins and enforces unique event idempotency', async () => {
+    // Insert webhook event as system
+    const eventId = 'evt_test_12345';
+    await db.query(`
+      INSERT INTO public.payment_webhook_events (provider, provider_event_id, event_type, status)
+      VALUES ('STRIPE', '${eventId}', 'subscription.created', 'SUCCESS');
+    `);
+
+    // Duplicate insert violates unique constraint uq_payment_webhook_provider_event
+    await expect(
+      db.query(`
+        INSERT INTO public.payment_webhook_events (provider, provider_event_id, event_type, status)
+        VALUES ('STRIPE', '${eventId}', 'subscription.created', 'SUCCESS');
+      `)
+    ).rejects.toThrow();
+
+    // Regular authenticated user cannot read webhook events table
+    await db.exec('BEGIN;');
+    await db.exec(`SET LOCAL ROLE authenticated;`);
+    await db.exec(`SET LOCAL request.jwt.claim.sub = '${testUserId}';`);
+    const userResult = await db.query(`SELECT * FROM public.payment_webhook_events;`);
+    expect(userResult.rows.length).toBe(0);
     await db.exec('COMMIT;');
   });
 });

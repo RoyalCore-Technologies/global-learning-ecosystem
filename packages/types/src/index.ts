@@ -5,4 +5,6 @@ export * from './social.js';
 export * from './learning.js';
 export * from './ai.js';
 export * from './monetization.js';
+export * from './privacy.js';
+export * from './i18n.js';
 

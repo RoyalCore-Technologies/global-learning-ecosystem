@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { Community, CommunityMember, CreatorChannel } from '@platform/types';
+import type { Community, CommunityMember, CreatorChannel, CommunityChannel, StudyRoom } from '@platform/types';
 import { UserRole } from '@platform/types';
 
 describe('Communities & Channels UI Integration (M4.4)', () => {
@@ -122,6 +122,77 @@ describe('Communities & Channels UI Integration (M4.4)', () => {
       expect(sanitizedName.length).toBeGreaterThanOrEqual(3);
       expect(sanitizedName.length).toBeLessThanOrEqual(80);
       expect(/^[a-z0-9-]+$/.test(payload.slug)).toBe(true);
+    });
+  });
+  describe('Multi-Channel Architecture & Collaborative Study Rooms (Workstream G)', () => {
+    it('verifies 4-channel navigation taxonomy for scholarly communities', () => {
+      const channels: CommunityChannel[] = [
+        {
+          id: 'ch-announcements',
+          community_id: 'comm-1',
+          name: 'announcements',
+          slug: 'announcements',
+          type: 'ANNOUNCEMENTS',
+          is_pinned: true,
+          created_at: '2026-10-15T00:00:00Z',
+          updated_at: '2026-11-24T00:00:00Z',
+        },
+        {
+          id: 'ch-discussions',
+          community_id: 'comm-1',
+          name: 'discussions',
+          slug: 'discussions',
+          type: 'DISCUSSIONS',
+          created_at: '2026-10-15T00:00:00Z',
+          updated_at: '2026-11-24T00:00:00Z',
+        },
+        {
+          id: 'ch-qa',
+          community_id: 'comm-1',
+          name: 'qa-mentorship',
+          slug: 'qa-mentorship',
+          type: 'QA_MENTORSHIP',
+          created_at: '2026-10-15T00:00:00Z',
+          updated_at: '2026-11-24T00:00:00Z',
+        },
+        {
+          id: 'ch-study-rooms',
+          community_id: 'comm-1',
+          name: 'study-rooms',
+          slug: 'study-rooms',
+          type: 'STUDY_ROOMS',
+          created_at: '2026-10-15T00:00:00Z',
+          updated_at: '2026-11-24T00:00:00Z',
+        },
+      ];
+
+      expect(channels).toHaveLength(4);
+      expect(channels.map((c) => c.type)).toEqual([
+        'ANNOUNCEMENTS',
+        'DISCUSSIONS',
+        'QA_MENTORSHIP',
+        'STUDY_ROOMS',
+      ]);
+    });
+
+    it('validates collaborative study room participant occupancy and invariant bounds', () => {
+      const room: StudyRoom = {
+        id: 'room-1',
+        community_id: 'comm-1',
+        title: 'TLA+ Model Checking Lab',
+        description: 'Verifying distributed state invariants',
+        topic: 'Formal Methods',
+        active_participants: 5,
+        max_participants: 12,
+        is_voice_active: true,
+        is_whiteboard_active: true,
+        created_at: '2026-11-24T00:00:00Z',
+      };
+
+      const hasAvailableCapacity = room.active_participants < room.max_participants;
+      expect(hasAvailableCapacity).toBe(true);
+      expect(room.is_whiteboard_active).toBe(true);
+      expect(room.max_participants).toBeGreaterThanOrEqual(room.active_participants);
     });
   });
 });

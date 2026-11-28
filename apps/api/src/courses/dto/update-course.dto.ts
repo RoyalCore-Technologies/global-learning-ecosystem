@@ -68,4 +68,9 @@ export class UpdateCourseDto {
   @IsString()
   @IsOptional()
   thumbnail_url?: string;
+
+  @ApiPropertyOptional({ example: 'en', description: 'Course content language (BCP 47)' })
+  @IsString()
+  @IsOptional()
+  language?: string;
 }

@@ -10,9 +10,11 @@ import { Button } from '@/components/ui/button';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { Lock, Mail, ArrowRight, Github, AlertCircle } from 'lucide-react';
 import { sanitizeRedirectUrl } from '@/lib/security/redirect';
+import { useI18n } from '@/lib/i18n';
 
 function LoginForm() {
   const router = useRouter();
+  const { t } = useI18n();
   const searchParams = useSearchParams();
   const nextUrl = sanitizeRedirectUrl(searchParams.get('next'), '/dashboard');
 
@@ -114,7 +116,7 @@ function LoginForm() {
           )}
 
           <Input
-            label="Academic / Institutional Email"
+            label={t('auth.email')}
             type="email"
             placeholder="learner@university.edu"
             value={email}
@@ -125,7 +127,7 @@ function LoginForm() {
           />
 
           <Input
-            label="Password"
+            label={t('auth.password')}
             type="password"
             placeholder="••••••••••••"
             value={password}
@@ -147,7 +149,7 @@ function LoginForm() {
               href="/auth/forgot-password"
               className="font-medium text-brand-indigo-400 hover:text-brand-indigo-300 transition-colors"
             >
-              Forgot password?
+              {t('auth.forgotPassword')}
             </Link>
           </div>
 
@@ -158,7 +160,7 @@ function LoginForm() {
             isLoading={isLoading}
             rightIcon={<ArrowRight className="w-4 h-4" />}
           >
-            Sign In to Learnova
+            {isLoading ? t('auth.signingIn') : t('auth.signIn')}
           </Button>
 
           <div className="relative my-4">
@@ -199,12 +201,12 @@ function LoginForm() {
         </CardContent>
 
         <CardFooter className="justify-center border-t border-surface-border/60 py-4 text-xs text-slate-400">
-          New to the ecosystem?{' '}
+          {t('auth.dontHaveAccount')}{' '}
           <Link
             href="/auth/register"
             className="ml-1 font-semibold text-brand-indigo-400 hover:text-brand-indigo-300"
           >
-            Create an account
+            {t('auth.signUp')}
           </Link>
         </CardFooter>
       </form>
@@ -213,6 +215,8 @@ function LoginForm() {
 }
 
 export default function LoginPage() {
+  const { t } = useI18n();
+
   return (
     <div className="min-h-screen bg-surface-base flex flex-col items-center justify-center p-4 sm:p-6 text-slate-100">
       <div className="w-full max-w-md space-y-6">
@@ -222,10 +226,10 @@ export default function LoginPage() {
             <LearnovaLogo size="lg" showTagline />
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight mt-4">
-            Welcome back
+            {t('auth.signInHeading')}
           </h1>
           <p className="text-xs text-slate-400">
-            Sign in to access your courses, study communities, and knowledge stream.
+            {t('auth.signInSubtitle')}
           </p>
         </div>
 

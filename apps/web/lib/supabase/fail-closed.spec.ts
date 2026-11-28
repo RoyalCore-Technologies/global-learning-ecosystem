@@ -58,7 +58,17 @@ describe('Frontend Production Fail-Closed Behavior', () => {
       delete process.env.NEXT_PUBLIC_SUPABASE_URL;
       delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-      const protectedPaths = ['/creator', '/courses', '/ai-assistant', '/messages', '/bookmarks'];
+      const protectedPaths = [
+        '/creator',
+        '/courses',
+        '/ai-assistant',
+        '/messages',
+        '/bookmarks',
+        '/admin',
+        '/guardian',
+        '/settings',
+        '/profile/safety',
+      ];
 
       for (const path of protectedPaths) {
         const req = new NextRequest(`https://learnova.internal${path}`);
@@ -80,6 +90,19 @@ describe('Frontend Production Fail-Closed Behavior', () => {
         // NextResponse.next() returns a 200 pass-through response
         expect(res.status).toBe(200);
       }
+    });
+
+    it('blocks ?demo=true and demo cookie bypass on protected routes when NEXT_PUBLIC_ENABLE_DEMO_MODE=false', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE = 'false';
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+      const req = new NextRequest('https://learnova.internal/dashboard?demo=true', {
+        headers: { cookie: 'learnova_demo_active=true' },
+      });
+      const res = await updateSession(req);
+      expect(res.status).toBe(503);
     });
 
     it('redirects to login with error indicator in local development when unconfigured', async () => {

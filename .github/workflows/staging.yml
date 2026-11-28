@@ -1,0 +1,118 @@
+name: Learnova Staging CI/CD Pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - staging
+  pull_request:
+    branches:
+      - staging
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Principle of least privilege
+permissions:
+  contents: read
+
+jobs:
+  validate-and-test:
+    name: Lint, Test & Build Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'pnpm'
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Production Dependency Security Audit
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Execute Full Monorepo Tests
+        run: pnpm test
+
+      - name: Type Check & Lint API, Web & DB
+        run: |
+          pnpm --filter @platform/api exec tsc --noEmit
+          pnpm --filter @platform/web exec tsc --noEmit
+          pnpm --filter @platform/db exec tsc --noEmit
+          pnpm --filter @platform/web lint
+
+      - name: Build API & Next.js Production Bundles
+        run: |
+          pnpm --filter @platform/api build
+          pnpm --filter @platform/web build
+        env:
+          NEXT_PUBLIC_ENABLE_DEMO_MODE: "false"
+
+  staging-deploy-dry-run:
+    name: Staging Deployment Gate (Approval Required)
+    needs: validate-and-test
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Staging Deployment Pre-Flight Gate
+        run: |
+          echo "=========================================================="
+          echo "Learnova Staging Deployment Pre-Flight Gate"
+          echo "All automated quality gates passed."
+          echo "Remote deployment requires explicit platform owner sign-off"
+          echo "registered in LEARNOVA_PHASE_H_FINAL_APPROVAL_REGISTER.md"
+          echo "=========================================================="
+
+  playwright-staging-e2e:
+    name: Playwright Staging Browser Acceptance
+    needs: staging-deploy-dry-run
+    if: ${{ github.event_name != 'pull_request' && vars.PLAYWRIGHT_BASE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'pnpm'
+
+      - name: Install Dependencies & Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Run Staging Acceptance Tests
+        run: pnpm exec playwright test
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ vars.PLAYWRIGHT_BASE_URL }}
+          NEXT_PUBLIC_ENABLE_DEMO_MODE: "false"
+
+      - name: Upload Playwright Report & Failure Traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-staging-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14

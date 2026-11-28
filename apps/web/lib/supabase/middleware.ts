@@ -22,6 +22,25 @@ export async function updateSession(request: NextRequest) {
 
   const { pathname, search } = request.nextUrl;
 
+  // 0. RSBVP Demo Exhibition & Offline Mode: Allow access to interactive demo routes
+  // H3 Staging/Prod Isolation: Never permit demo bypass when explicitly disabled
+  const demoExplicitlyDisabled =
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'false' ||
+    process.env.NEXT_PUBLIC_DEMO_MODE === 'false';
+
+  const isDemo =
+    !demoExplicitlyDisabled &&
+    (request.nextUrl.searchParams.get('demo') === 'true' ||
+      request.cookies.get('learnova_demo_active')?.value === 'true' ||
+      process.env.NEXT_PUBLIC_DEMO_MODE === 'true');
+
+  if (isDemo) {
+    if (request.nextUrl.searchParams.get('demo') === 'true') {
+      response.cookies.set('learnova_demo_active', 'true', { path: '/' });
+    }
+    return response;
+  }
+
   // 1. Protected application routes requiring an active authenticated session
   const protectedRoutes = [
     '/dashboard',
@@ -31,6 +50,11 @@ export async function updateSession(request: NextRequest) {
     '/messages',
     '/notifications',
     '/bookmarks',
+    '/admin',
+    '/guardian',
+    '/settings',
+    '/profile/edit',
+    '/profile/safety',
   ];
   const isProtectedRoute = protectedRoutes.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)

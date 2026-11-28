@@ -186,4 +186,38 @@ describe('ProfilesService', () => {
       expect(result.isFollowing).toBe(false);
     });
   });
+
+  describe('updateMyProfile', () => {
+    it('updates preferred_language when provided', async () => {
+      const mockUpdated = {
+        id: 'user-1',
+        display_name: 'Alex',
+        preferred_language: 'ar',
+      };
+
+      const updateMock = vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            single: vi.fn().mockResolvedValue({ data: mockUpdated, error: null }),
+          }),
+        }),
+      });
+
+      mockSupabaseClient.from.mockImplementation((table: string) => {
+        if (table === 'profiles') {
+          return { update: updateMock };
+        }
+        return {};
+      });
+
+      const res = await service.updateMyProfile('user-1', {
+        preferred_language: 'ar',
+      });
+
+      expect(res.preferred_language).toBe('ar');
+      expect(updateMock).toHaveBeenCalledWith(
+        expect.objectContaining({ preferred_language: 'ar' })
+      );
+    });
+  });
 });

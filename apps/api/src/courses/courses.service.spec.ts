@@ -95,6 +95,21 @@ describe('CoursesService', () => {
       expect(chain.eq).toHaveBeenCalledWith('instructor_id', 'inst-1');
       expect(chain.or).toHaveBeenCalledWith('title.ilike.%distributed%,summary.ilike.%distributed%');
     });
+
+    it('applies content language filtering when language query parameter is provided', async () => {
+      const chain: any = {};
+      chain.select = vi.fn().mockReturnValue(chain);
+      chain.eq = vi.fn().mockReturnValue(chain);
+      chain.order = vi.fn().mockReturnValue(chain);
+      chain.range = vi.fn().mockResolvedValue({ data: [], error: null, count: 0 });
+
+      mockSupabaseClient.from.mockReturnValue(chain);
+
+      await service.getCourses({ language: 'te' });
+
+      expect(chain.eq).toHaveBeenCalledWith('is_published', true);
+      expect(chain.eq).toHaveBeenCalledWith('language', 'te');
+    });
   });
 
   describe('getCourseBySlugOrId', () => {
@@ -365,7 +380,6 @@ describe('CoursesService', () => {
       const mockCreated = {
         id: 'new-course-id',
         instructor_id: instructorId,
-        title: dto.title,
         slug: 'quantum-algorithms-in-practice-xyz',
         ...dto,
       };
@@ -387,6 +401,96 @@ describe('CoursesService', () => {
 
       expect(result.id).toBe('new-course-id');
       expect(result.instructor_id).toBe(instructorId);
+    });
+
+    it('persists language tag during course creation with default en fallback', async () => {
+      let insertedPayload: any = null;
+
+      mockSupabaseClient.from.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+          }),
+        }),
+        insert: vi.fn().mockImplementation((payload) => {
+          insertedPayload = payload;
+          return {
+            select: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({
+                data: { id: 'course-te-1', ...payload },
+                error: null,
+              }),
+            }),
+          };
+        }),
+      });
+
+      await service.createCourse('educator-1', {
+        title: 'పైథాన్ ప్రోగ్రామింగ్',
+        description: 'తెలుగులో పైథాన్ కోర్సు',
+        language: 'te',
+      });
+
+      expect(insertedPayload.language).toBe('te');
+      expect(insertedPayload.slug).toMatch(/^[a-z0-9-]+$/);
+      expect(insertedPayload.slug.length).toBeLessThanOrEqual(80);
+    });
+
+    it('generates valid URL-safe Unicode slugs matching ^[a-z0-9-]+$ for all 10 registered languages', () => {
+      const multilingualTitles = [
+        { lang: 'es', title: 'Introducción a la Inteligencia Artificial y Redes' },
+        { lang: 'fr', title: 'Systèmes Distribués & Sécurité Avancée' },
+        { lang: 'de', title: 'Einführung in Algorithmen, Datenstrukturen & Prüfungsvorbereitung' },
+        { lang: 'pt', title: 'Programação Avançada e Algoritmos de Otimização' },
+        { lang: 'hi', title: 'पायथन प्रोग्रामिंग और डेटा संरचनाएं' },
+        { lang: 'te', title: 'పైథాన్ ప్రోగ్రామింగ్ మరియు డేటా సైన్స్' },
+        { lang: 'zh', title: '分布式系统与深度学习导论 2026' },
+        { lang: 'ar', title: 'تعلم بايثون والبيانات الضخمة من الصفر' },
+        { lang: 'ja', title: 'Pythonプログラミング入門と機械学習' },
+      ];
+
+      for (const { lang, title } of multilingualTitles) {
+        const slug = service.generateSlug(title);
+        expect(slug).toMatch(/^[a-z0-9-]+$/);
+        expect(slug.length).toBeGreaterThan(5);
+        expect(slug.length).toBeLessThanOrEqual(80);
+        expect(slug.startsWith('-')).toBe(false);
+        expect(slug.endsWith('-')).toBe(false);
+      }
+    });
+
+    it('handles duplicate slugs safely by appending entropy without exceeding 80 characters', async () => {
+      let insertedSlug = '';
+
+      mockSupabaseClient.from.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            // Simulate existing collision in DB
+            maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'collision-1' }, error: null }),
+          }),
+        }),
+        insert: vi.fn().mockImplementation((payload) => {
+          insertedSlug = payload.slug;
+          return {
+            select: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({
+                data: { id: 'c-new', slug: payload.slug },
+                error: null,
+              }),
+            }),
+          };
+        }),
+      });
+
+      await service.createCourse('educator-1', {
+        title: 'Very Long Title Designed To Test Slug Collision Boundary Conditions Across Complex Transliteration Schemes In System Architecture Courses',
+        description: 'Course testing collision suffix length bounding.',
+      });
+
+      expect(insertedSlug).toMatch(/^[a-z0-9-]+$/);
+      expect(insertedSlug.length).toBeLessThanOrEqual(80);
+      expect(insertedSlug.startsWith('-')).toBe(false);
+      expect(insertedSlug.endsWith('-')).toBe(false);
     });
   });
 

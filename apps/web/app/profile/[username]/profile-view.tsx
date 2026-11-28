@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
@@ -11,7 +11,8 @@ import { Tabs } from '@/components/ui/tabs';
 import { EmptyState, LoadingSpinner } from '@/components/ui/feedback';
 import { apiClient } from '@/lib/api-client';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import type { Profile, Post, Course, CreatorChannel } from '@platform/types';
+import type { Profile, Post, Course, CreatorChannel, FounderProfile } from '@platform/types';
+import { FounderMasterView } from '@/components/profile/founder-master-view';
 import {
   UserPlus,
   UserCheck,
@@ -38,7 +39,7 @@ interface ProfileViewProps {
 }
 
 export function ProfileView({ username }: ProfileViewProps) {
-  const [profile, setProfile] = useState<(Profile & { is_following?: boolean }) | null>(null);
+  const [profile, setProfile] = useState<(Profile & { is_following?: boolean; is_founder?: boolean }) | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
   const [followers, setFollowers] = useState<Profile[]>([]);
   const [following, setFollowing] = useState<Profile[]>([]);
@@ -50,7 +51,7 @@ export function ProfileView({ username }: ProfileViewProps) {
   const [creatorContentLoading, setCreatorContentLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'posts' | 'courses' | 'about' | 'followers' | 'following'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'courses' | 'about' | 'followers' | 'following' | 'founder'>('posts');
   const [isFollowLoading, setIsFollowLoading] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
 
@@ -409,6 +410,7 @@ export function ProfileView({ username }: ProfileViewProps) {
         <div className="space-y-4">
           <Tabs
             tabs={[
+              ...(profile.is_founder ? [{ id: 'founder', label: 'Founder Vision & Milestones' }] : []),
               { id: 'posts', label: 'Published Insights', count: profile.posts_count },
               { id: 'courses', label: 'Courses & Channels' },
               { id: 'about', label: 'Academic Credentials' },
@@ -418,6 +420,11 @@ export function ProfileView({ username }: ProfileViewProps) {
             activeTab={activeTab}
             onChange={(tabId) => setActiveTab(tabId as any)}
           />
+
+          {/* TAB 0: Founder Master Profile Section */}
+          {activeTab === 'founder' && profile.is_founder && (
+            <FounderMasterView founder={profile as FounderProfile} />
+          )}
 
           {/* TAB 1: Published Posts */}
           {activeTab === 'posts' && (

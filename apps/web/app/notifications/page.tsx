@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { AppShell } from '@/components/layout/app-shell';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Avatar } from '@/components/ui/avatar';
 import { EmptyState, LoadingSpinner } from '@/components/ui/feedback';
 import { apiClient } from '@/lib/api-client';
+import { DEMO_NOTIFICATIONS } from '@/lib/demo/demo-fixtures';
 import type { Notification } from '@platform/types';
 import {
   Bell,
@@ -18,13 +18,65 @@ import {
   CheckCheck,
   AlertTriangle,
   Info,
+  SlidersHorizontal,
+  Mail,
+  Smartphone,
+  Award,
+  Users,
+  BookOpen,
+  Check,
 } from 'lucide-react';
+
+export interface NotificationPreferences {
+  emailAlerts: boolean;
+  pushAlerts: boolean;
+  endorsements: boolean;
+  studyGroups: boolean;
+  courseUpdates: boolean;
+}
+
+const DEFAULT_PREFERENCES: NotificationPreferences = {
+  emailAlerts: true,
+  pushAlerts: true,
+  endorsements: true,
+  studyGroups: true,
+  courseUpdates: false,
+};
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'UNREAD' | 'ENDORSEMENTS' | 'COMMENTS'>('ALL');
+  const [showPreferences, setShowPreferences] = useState(false);
+  const [preferences, setPreferences] = useState<NotificationPreferences>(DEFAULT_PREFERENCES);
+  const [prefsSaved, setPrefsSaved] = useState(false);
+
+  // Load preferences from localStorage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('learnova_notification_prefs');
+      if (saved) {
+        setPreferences(JSON.parse(saved));
+      }
+    } catch {
+      // Ignored
+    }
+  }, []);
+
+  const handleTogglePreference = (key: keyof NotificationPreferences) => {
+    setPreferences((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem('learnova_notification_prefs', JSON.stringify(next));
+      } catch {
+        // Ignored
+      }
+      setPrefsSaved(true);
+      setTimeout(() => setPrefsSaved(false), 2000);
+      return next;
+    });
+  };
 
   const fetchNotifications = useCallback(async () => {
     setLoading(true);
@@ -32,13 +84,18 @@ export default function NotificationsPage() {
       const res = await apiClient<{ data: Notification[]; unreadCount: number }>('notifications?limit=50');
       if (res.data) {
         const notifs = (res.data as any).data || res.data;
-        if (Array.isArray(notifs)) {
+        if (Array.isArray(notifs) && notifs.length > 0) {
           setNotifications(notifs);
+          setUnreadCount((res.data as any).unreadCount ?? notifs.filter((n: any) => !n.is_read).length);
+          return;
         }
-        setUnreadCount((res.data as any).unreadCount || 0);
       }
+      // Demo fallback
+      setNotifications(DEMO_NOTIFICATIONS as unknown as Notification[]);
+      setUnreadCount(DEMO_NOTIFICATIONS.filter((n) => !n.is_read).length);
     } catch {
-      setNotifications([]);
+      setNotifications(DEMO_NOTIFICATIONS as unknown as Notification[]);
+      setUnreadCount(DEMO_NOTIFICATIONS.filter((n) => !n.is_read).length);
     } finally {
       setLoading(false);
     }
@@ -51,23 +108,23 @@ export default function NotificationsPage() {
   const handleMarkAsRead = async (id: string) => {
     try {
       await apiClient(`notifications/${id}/read`, { method: 'PATCH' });
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
-      );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
     } catch {
-      // Ignored
+      // Fallback local update
     }
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+    );
+    setUnreadCount((prev) => Math.max(0, prev - 1));
   };
 
   const handleMarkAllRead = async () => {
     try {
       await apiClient('notifications/read-all', { method: 'POST' });
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
     } catch {
-      // Ignored
+      // Fallback local update
     }
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setUnreadCount(0);
   };
 
   const filteredNotifications = notifications.filter((n) => {
@@ -113,17 +170,130 @@ export default function NotificationsPage() {
             </p>
           </div>
 
-          {unreadCount > 0 && (
+          <div className="flex items-center gap-2">
             <Button
               size="sm"
-              variant="secondary"
-              leftIcon={<CheckCheck className="w-4 h-4 text-brand-indigo-400" />}
-              onClick={handleMarkAllRead}
+              variant={showPreferences ? 'primary' : 'outline'}
+              leftIcon={<SlidersHorizontal className="w-4 h-4" />}
+              onClick={() => setShowPreferences((prev) => !prev)}
             >
-              Mark All as Read
+              Preferences
             </Button>
-          )}
+            {unreadCount > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                leftIcon={<CheckCheck className="w-4 h-4 text-brand-indigo-400" />}
+                onClick={handleMarkAllRead}
+              >
+                Mark All as Read
+              </Button>
+            )}
+          </div>
         </div>
+
+        {/* Notification Preferences Drawer/Panel */}
+        {showPreferences && (
+          <Card className="p-5 border-indigo-500/30 bg-slate-900/90 shadow-xl space-y-4 animate-fade-in">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4 text-indigo-400" /> Notification Delivery Preferences
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Configure real-time alerting channels and academic digest frequencies.
+                </p>
+              </div>
+              {prefsSaved && (
+                <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/50">
+                  <Check className="w-3 h-3" /> Saved
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-800/40 border border-slate-800 cursor-pointer hover:bg-slate-800/70 transition">
+                <div className="flex items-center gap-2.5">
+                  <Mail className="w-4 h-4 text-indigo-400" />
+                  <div>
+                    <span className="font-medium text-slate-200 block">Email Digests</span>
+                    <span className="text-[11px] text-slate-400">Weekly summaries of activity</span>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={preferences.emailAlerts}
+                  onChange={() => handleTogglePreference('emailAlerts')}
+                  className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-800/40 border border-slate-800 cursor-pointer hover:bg-slate-800/70 transition">
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="w-4 h-4 text-cyan-400" />
+                  <div>
+                    <span className="font-medium text-slate-200 block">Push Notifications</span>
+                    <span className="text-[11px] text-slate-400">Browser desktop alerts</span>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={preferences.pushAlerts}
+                  onChange={() => handleTogglePreference('pushAlerts')}
+                  className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-800/40 border border-slate-800 cursor-pointer hover:bg-slate-800/70 transition">
+                <div className="flex items-center gap-2.5">
+                  <Award className="w-4 h-4 text-emerald-400" />
+                  <div>
+                    <span className="font-medium text-slate-200 block">Peer Endorsements</span>
+                    <span className="text-[11px] text-slate-400">Formal academic proof citations</span>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={preferences.endorsements}
+                  onChange={() => handleTogglePreference('endorsements')}
+                  className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-800/40 border border-slate-800 cursor-pointer hover:bg-slate-800/70 transition">
+                <div className="flex items-center gap-2.5">
+                  <Users className="w-4 h-4 text-violet-400" />
+                  <div>
+                    <span className="font-medium text-slate-200 block">Study Group Invites</span>
+                    <span className="text-[11px] text-slate-400">Invitations to live study tables</span>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={preferences.studyGroups}
+                  onChange={() => handleTogglePreference('studyGroups')}
+                  className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-800/40 border border-slate-800 cursor-pointer hover:bg-slate-800/70 transition sm:col-span-2">
+                <div className="flex items-center gap-2.5">
+                  <BookOpen className="w-4 h-4 text-amber-400" />
+                  <div>
+                    <span className="font-medium text-slate-200 block">Curriculum Releases</span>
+                    <span className="text-[11px] text-slate-400">New lesson modules from enrolled professors</span>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={preferences.courseUpdates}
+                  onChange={() => handleTogglePreference('courseUpdates')}
+                  className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+                />
+              </label>
+            </div>
+          </Card>
+        )}
 
         {/* Filter Pills */}
         <div className="flex items-center gap-2">

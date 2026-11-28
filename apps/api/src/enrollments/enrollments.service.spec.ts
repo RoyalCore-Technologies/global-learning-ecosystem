@@ -113,7 +113,7 @@ describe('EnrollmentsService', () => {
         await service.enrollInCourse(userId, courseId);
       } catch (err: any) {
         expect(err.getStatus()).toBe(HttpStatus.PAYMENT_REQUIRED);
-        expect(err.getResponse().message).toContain('Payment Gateway integration pending M4');
+        expect(err.getResponse().message).toContain('active billing checkout or a qualifying tier subscription');
       }
     });
 
@@ -168,6 +168,69 @@ describe('EnrollmentsService', () => {
       expect(result.isExisting).toBe(true);
       expect(result.enrollment.id).toBe('existing-enrollment-99');
       expect(result.enrollment.progress_percentage).toBe(45);
+    });
+
+    it('allows enrollment in a premium course when user has verified course access entitlement', async () => {
+      const userId = 'student-uuid-entitled';
+      const courseId = 'course-uuid-premium';
+
+      const mockCourse = {
+        id: courseId,
+        title: 'Advanced Distributed Systems Masterclass',
+        slug: 'advanced-distributed-systems',
+        tier: 'PREMIUM',
+        price_cents: 4900,
+        is_published: true,
+      };
+
+      const mockNewEnrollment = {
+        id: 'enrollment-premium-1',
+        user_id: userId,
+        course_id: courseId,
+        progress_percentage: 0,
+        completed_at: null,
+        enrolled_at: new Date().toISOString(),
+      };
+
+      const mockMonetizationService = {
+        verifyCourseAccessEntitlement: vi.fn().mockResolvedValue(true),
+      } as any;
+
+      const serviceWithMonetization = new EnrollmentsService(mockDatabaseService, mockMonetizationService);
+
+      mockSupabaseClient.from.mockImplementation((table: string) => {
+        if (table === 'courses') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({ data: mockCourse, error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === 'course_enrollments') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockReturnValue({
+                  maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+                }),
+              }),
+            }),
+            insert: vi.fn().mockReturnValue({
+              select: vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({ data: mockNewEnrollment, error: null }),
+              }),
+            }),
+          };
+        }
+        return {};
+      });
+
+      const result = await serviceWithMonetization.enrollInCourse(userId, courseId);
+      expect(result.isExisting).toBe(false);
+      expect(result.enrollment.id).toBe('enrollment-premium-1');
+      expect(mockMonetizationService.verifyCourseAccessEntitlement).toHaveBeenCalledWith(userId, courseId);
     });
 
     it('throws NotFoundException if course does not exist', async () => {

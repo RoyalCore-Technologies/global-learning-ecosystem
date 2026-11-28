@@ -1,4 +1,5 @@
 import { UserRole } from './roles.js';
+import type { SupportedLanguage } from './i18n.js';
 
 export type CourseLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | 'ALL_LEVELS';
 export type ContentTier = 'FREE' | 'PREMIUM';
@@ -45,6 +46,7 @@ export interface Course {
   tier: ContentTier;
   price_cents: number;
   is_published: boolean;
+  language?: SupportedLanguage;
   thumbnail_url?: string | null;
   enrolled_count: number;
   rating: number;
@@ -221,3 +223,40 @@ export interface CourseProgressSummary {
   modules: ModuleProgressSummary[];
 }
 
+
+export interface Assignment {
+  id: string;
+  lesson_id: string;
+  title: string;
+  description: string;
+  rubric: string[];
+  max_score: number;
+  due_date?: string | null;
+  starter_code?: string | null;
+  created_at: string;
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  assignment_id: string;
+  user_id: string;
+  submission_text: string;
+  code_content?: string | null;
+  score?: number | null;
+  feedback?: string | null;
+  is_graded: boolean;
+  submitted_at: string;
+  graded_at?: string | null;
+}
+
+export interface CourseCertificate {
+  id: string;
+  course_id: string;
+  user_id: string;
+  certificate_number: string;
+  issued_at: string;
+  course_title: string;
+  learner_name: string;
+  verification_url: string;
+  skills_mastered: string[];
+}

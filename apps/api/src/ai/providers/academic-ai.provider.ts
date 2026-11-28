@@ -66,7 +66,7 @@ export class AcademicAiProvider implements AiProvider {
   ): string {
     const languageCode = context?.preferred_language || 'en';
     const languageName = LANGUAGE_LABELS[languageCode] || 'English';
-    const ageGroup = context?.age_group || 'ADULT';
+    const ageGroup = context?.age_group || 'UNKNOWN';
 
     const courseContextLines: string[] = [];
     if (context?.course_title) courseContextLines.push(`Course: "${context.course_title}"`);
@@ -84,8 +84,8 @@ export class AcademicAiProvider implements AiProvider {
     }
 
     const ageCalibration =
-      ageGroup === 'CHILD'
-        ? 'Use warm, encouraging, age-appropriate language suitable for young learners (ages 8-12). Avoid complex jargon without simple analogies and keep all examples strictly safe.'
+      ageGroup === 'CHILD' || ageGroup === 'UNKNOWN'
+        ? 'Fail-closed youth safety safeguards active: Use warm, encouraging, age-appropriate language suitable for young learners (ages 8-12). Avoid complex jargon without simple analogies, enforce maximum educational guardrails, and keep all examples strictly safe and protective.'
         : ageGroup === 'TEEN'
           ? 'Use clear, engaging explanations suitable for secondary students (ages 13-17), connecting formal ideas to concrete examples.'
           : 'Use rigorous academic precision appropriate for university and professional learners.';
@@ -436,7 +436,7 @@ export class AcademicAiProvider implements AiProvider {
         'Lamport, Shostak, Pease (1982) "The Byzantine Generals Problem"',
       ];
 
-      if (learnerLevel === 'BEGINNER' || context?.age_group === 'CHILD') {
+      if (learnerLevel === 'BEGINNER' || context?.age_group === 'CHILD' || context?.age_group === 'UNKNOWN') {
         explanationText = `${languageNotice}${socraticPrefix}### Understanding Distributed Consensus\n\nIn a distributed network, multiple servers must agree on values (like transactions) even when network cables disconnect or computers crash.\n\nThink of consensus as a parliamentary vote: if a majority of nodes agree, the decision is final and cannot be overturned. Raft accomplishes this by electing a single "Leader" who manages an immutable log of events.`;
         followUpQuestions = [
           'What happens if the current leader suddenly crashes?',
@@ -571,7 +571,7 @@ export class AcademicAiProvider implements AiProvider {
 
     const prompt = [
       `Generate ${count} rigorous multiple-choice formative assessment questions on topic: "${topic}".`,
-      `Target learner level: ${level}. Age group: ${context?.age_group || 'ADULT'}.`,
+      `Target learner level: ${level}. Age group: ${context?.age_group || 'UNKNOWN'}.`,
       `Language: ${languageName} (${language}).`,
       context?.lesson_content
         ? `Ground questions in this lesson material:\n${context.lesson_content.slice(0, 2000)}`

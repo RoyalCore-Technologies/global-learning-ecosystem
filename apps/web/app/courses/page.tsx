@@ -8,8 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
+import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { apiClient, ApiError } from '@/lib/api-client';
-import type { Course, CourseLevel, ContentTier } from '@platform/types';
+import { useI18n } from '@/lib/i18n';
+import { SUPPORTED_LANGUAGES, type Course, type CourseLevel, type ContentTier } from '@platform/types';
 import {
   GraduationCap,
   Clock,
@@ -22,9 +24,11 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
+  Globe,
 } from 'lucide-react';
 
 export default function CoursesPage() {
+  const { t } = useI18n();
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +38,7 @@ export default function CoursesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedLevel, setSelectedLevel] = useState<string>('ALL');
   const [selectedTier, setSelectedTier] = useState<string>('ALL');
+  const [selectedContentLanguage, setSelectedContentLanguage] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [myEnrollmentCount, setMyEnrollmentCount] = useState<number | null>(null);
@@ -67,6 +72,9 @@ export default function CoursesPage() {
     if (selectedTier !== 'ALL') {
       params.set('tier', selectedTier);
     }
+    if (selectedContentLanguage !== 'ALL') {
+      params.set('language', selectedContentLanguage);
+    }
 
     try {
       const res = await apiClient<Course[]>(`courses?${params.toString()}`);
@@ -83,7 +91,7 @@ export default function CoursesPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, limit, debouncedSearch, selectedLevel, selectedTier]);
+  }, [page, limit, debouncedSearch, selectedLevel, selectedTier, selectedContentLanguage]);
 
   // Check user active enrollments count
   useEffect(() => {
@@ -112,12 +120,21 @@ export default function CoursesPage() {
     setDebouncedSearch('');
     setSelectedLevel('ALL');
     setSelectedTier('ALL');
+    setSelectedContentLanguage('ALL');
     setPage(1);
   };
 
   return (
     <AppShell>
       <div className="space-y-6 max-w-6xl mx-auto pb-12">
+        {/* Navigation Breadcrumbs */}
+        <Breadcrumbs
+          items={[
+            { label: 'Home', href: '/dashboard' },
+            { label: 'Courses' },
+          ]}
+        />
+
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-surface-border/60">
           <div>
@@ -201,7 +218,33 @@ export default function CoursesPage() {
                 <option value="PREMIUM">Premium Track</option>
               </select>
             </div>
+
+            {/* Content Language Filter */}
+            <div className="flex items-center gap-2">
+              <select
+                aria-label={t('courses.filterByLanguage')}
+                value={selectedContentLanguage}
+                onChange={(e) => {
+                  setSelectedContentLanguage(e.target.value);
+                  setPage(1);
+                }}
+                className="h-10 px-3 rounded-xl bg-surface-elevated/70 border border-surface-border text-xs text-slate-200 focus:outline-none focus:border-brand-indigo-500"
+              >
+                <option value="ALL">{t('courses.allLanguages')}</option>
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.nativeLabel} ({lang.code.toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+        </div>
+
+        {/* Independent Language Notice Callout */}
+        <div className="p-3 rounded-xl bg-brand-indigo-950/30 border border-brand-indigo-500/20 text-xs text-brand-indigo-300 flex items-center gap-2">
+          <Globe className="w-4 h-4 shrink-0 text-brand-indigo-400" />
+          <span>{t('courses.independentLanguageNotice')}</span>
         </div>
 
         {/* Content Area */}
@@ -269,11 +312,19 @@ export default function CoursesPage() {
                   >
                     <CardHeader className="pb-3">
                       <div className="flex items-center justify-between gap-2">
-                        <Badge variant={course.tier === 'FREE' ? 'secondary' : 'tier'}>
-                          {course.tier}
-                        </Badge>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-elevated text-slate-300">
-                          {course.level}
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant={course.tier === 'FREE' ? 'secondary' : 'tier'}>
+                            {course.tier}
+                          </Badge>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-elevated text-slate-300">
+                            {course.level}
+                          </span>
+                        </div>
+                        <span
+                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-elevated/80 text-brand-indigo-300 border border-brand-indigo-500/20 uppercase"
+                          title={`Instruction language: ${course.language || 'en'}`}
+                        >
+                          🌐 {course.language || 'en'}
                         </span>
                       </div>
                       <CardTitle className="text-base text-white pt-2 leading-snug group-hover:text-brand-indigo-300 transition-colors">

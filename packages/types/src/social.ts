@@ -1,4 +1,6 @@
-import { UserRole } from './roles.js';
+﻿import { UserRole } from './roles.js';
+import type { SafetyReportSeverity } from './privacy.js';
+import type { SupportedLanguage } from './i18n.js';
 
 export type VerificationStatus = 'NONE' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 
@@ -34,7 +36,8 @@ export type ReportTarget =
   | 'POST'
   | 'COMMENT'
   | 'USER'
-  | 'COMMUNITY';
+  | 'COMMUNITY'
+  | 'MESSAGE';
 
 export type ReportStatus =
   | 'PENDING'
@@ -72,12 +75,41 @@ export interface Profile {
   linkedin_url?: string | null;
   website_url?: string | null;
   is_banned: boolean;
+  preferred_language?: SupportedLanguage;
   notification_preferences: NotificationPreferences;
   created_at: string;
   updated_at: string;
   follower_count?: number;
   following_count?: number;
   posts_count?: number;
+}
+
+export interface FounderMilestone {
+  id: string;
+  title: string;
+  date: string;
+  description: string;
+  category: 'RESEARCH' | 'ARCHITECTURE' | 'COMPLIANCE' | 'EXHIBITION' | 'COMMUNITY';
+  evidence_url?: string;
+  badge?: string;
+}
+
+export interface FounderPublication {
+  id: string;
+  title: string;
+  year: number;
+  venue: string;
+  url?: string;
+  doi?: string;
+}
+
+export interface FounderProfile extends Profile {
+  is_founder?: boolean;
+  founder_badge?: string;
+  vision_statement?: string;
+  philosophical_quote?: string;
+  milestones?: FounderMilestone[];
+  publications?: FounderPublication[];
 }
 
 export interface Tag {
@@ -177,6 +209,8 @@ export interface Notification {
   type: NotificationType;
   title: string;
   body: string;
+  template_key?: string | null;
+  template_params?: Record<string, unknown> | null;
   resource_path?: string | null;
   is_read: boolean;
   created_at: string;
@@ -195,6 +229,9 @@ export interface Report {
   target_id: string;
   reason: string;
   status: ReportStatus;
+  severity?: SafetyReportSeverity;
+  is_child_safety_alert?: boolean;
+  assigned_specialist_id?: string | null;
   resolved_by?: string | null;
   resolution_notes?: string | null;
   created_at: string;
@@ -248,4 +285,33 @@ export interface ChannelSubscriber {
   subscribed_at: string;
   profile?: Profile;
   channel?: CreatorChannel;
+}
+
+export type CommunityChannelType = 'ANNOUNCEMENTS' | 'DISCUSSIONS' | 'QA_MENTORSHIP' | 'STUDY_ROOMS';
+
+export interface CommunityChannel {
+  id: string;
+  community_id: string;
+  name: string;
+  slug: string;
+  type: CommunityChannelType;
+  description?: string | null;
+  is_pinned?: boolean;
+  topic_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudyRoom {
+  id: string;
+  community_id: string;
+  title: string;
+  description: string;
+  topic: string;
+  active_participants: number;
+  max_participants: number;
+  is_voice_active: boolean;
+  is_whiteboard_active: boolean;
+  scheduled_at?: string | null;
+  created_at: string;
 }

@@ -36,13 +36,26 @@ export function LoadingSpinner({
   );
 }
 
+export interface SkeletonProps extends React.HTMLAttributes<HTMLDivElement> {
+  shimmer?: boolean;
+}
+
 export function Skeleton({
   className,
+  shimmer = true,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+}: SkeletonProps) {
   return (
     <div
-      className={cn('animate-pulse rounded-xl bg-surface-elevated/80', className)}
+      role="status"
+      aria-label="Loading..."
+      className={cn(
+        'relative overflow-hidden rounded-xl bg-surface-elevated/80',
+        shimmer
+          ? 'before:absolute before:inset-0 before:-translate-x-full before:animate-shimmer before:bg-gradient-to-r before:from-transparent before:via-white/10 before:to-transparent motion-reduce:before:hidden motion-reduce:animate-none'
+          : 'animate-pulse motion-reduce:animate-none',
+        className
+      )}
       {...props}
     />
   );

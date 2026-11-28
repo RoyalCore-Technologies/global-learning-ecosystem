@@ -62,3 +62,42 @@ export function sanitizeRedirectUrl(
 
   return trimmed;
 }
+
+/**
+ * Validates that an external checkout URL returned by the backend belongs strictly
+ * to an authorized hosted checkout gateway domain (Stripe, Lemon Squeezy, Razorpay)
+ * or local development mock origin.
+ */
+export function isSafeCheckoutUrl(url: string | null | undefined): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
+
+    // Local development mock check
+    if (
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+      (parsed.pathname.startsWith('/checkout') || parsed.pathname.startsWith('/mock-checkout'))
+    ) {
+      return true;
+    }
+
+    // Official payment provider checkout domains
+    const allowedCheckoutDomains = [
+      'checkout.stripe.com',
+      'lemonsqueezy.com',
+      'razorpay.com',
+    ];
+
+    return allowedCheckoutDomains.some(
+      (domain) => parsed.hostname === domain || parsed.hostname.endsWith(`.${domain}`)
+    );
+  } catch {
+    return false;
+  }
+}

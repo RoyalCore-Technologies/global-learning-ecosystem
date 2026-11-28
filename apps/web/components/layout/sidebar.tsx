@@ -8,6 +8,7 @@ import { LearnovaLogo } from '@/components/brand/learnova-logo';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import { useI18n, STORAGE_KEY } from '@/lib/i18n';
 import {
   LayoutDashboard,
   Compass,
@@ -19,6 +20,7 @@ import {
   Bookmark,
   LogOut,
   ChevronRight,
+  ChevronLeft,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -30,9 +32,15 @@ interface SidebarProps {
 export function Sidebar({ className, isCollapsed = false }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { t, isRTL } = useI18n();
 
   const handleSignOut = async () => {
     try {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       const supabase = getSupabaseBrowserClient();
       await supabase.auth.signOut();
       router.push('/auth/login');
@@ -44,38 +52,38 @@ export function Sidebar({ className, isCollapsed = false }: SidebarProps) {
 
   const mainNav = [
     {
-      label: 'Dashboard',
+      label: t('nav.dashboard'),
       href: '/dashboard',
       icon: LayoutDashboard,
       badge: undefined,
     },
     {
-      label: 'Knowledge Feed',
+      label: t('nav.explore'),
       href: '/explore',
       icon: Compass,
-      badge: 'Live',
+      badge: t('common.live'),
     },
     {
-      label: 'Courses & Tracks',
+      label: t('nav.courses'),
       href: '/courses',
       icon: GraduationCap,
       badge: undefined,
     },
     {
-      label: 'Communities',
+      label: t('nav.communities'),
       href: '/communities',
       icon: Users,
       badge: undefined,
     },
     {
-      label: 'AI Learning Core',
+      label: t('nav.aiAssistant'),
       href: '/ai-assistant',
       icon: Sparkles,
       badge: 'AI',
       isAi: true,
     },
     {
-      label: 'Creator Studio',
+      label: t('nav.creator'),
       href: '/creator',
       icon: Video,
       badge: undefined,
@@ -84,13 +92,13 @@ export function Sidebar({ className, isCollapsed = false }: SidebarProps) {
 
   const secondaryNav = [
     {
-      label: 'Messages',
+      label: t('nav.messages'),
       href: '/messages',
       icon: MessageSquare,
       badge: '3',
     },
     {
-      label: 'Bookmarks',
+      label: t('nav.bookmarks'),
       href: '/bookmarks',
       icon: Bookmark,
       badge: undefined,
@@ -100,7 +108,7 @@ export function Sidebar({ className, isCollapsed = false }: SidebarProps) {
   return (
     <aside
       className={cn(
-        'hidden md:flex flex-col h-screen sticky top-0 z-30 border-r border-surface-border bg-surface-base/95 backdrop-blur-xl transition-all duration-300',
+        'hidden md:flex flex-col h-screen sticky top-0 z-30 border-e border-surface-border bg-surface-base/95 backdrop-blur-xl transition-all duration-300',
         isCollapsed ? 'w-20' : 'w-64',
         className
       )}
@@ -121,7 +129,7 @@ export function Sidebar({ className, isCollapsed = false }: SidebarProps) {
         <div className="space-y-1">
           {!isCollapsed && (
             <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Ecosystems
+              {t('nav.ecosystems')}
             </p>
           )}
           {mainNav.map((item) => {
@@ -236,14 +244,14 @@ export function Sidebar({ className, isCollapsed = false }: SidebarProps) {
               <Link
                 href="/dashboard/profile"
                 className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-surface-elevated transition-colors"
-                title="View Profile"
+                title={t('nav.profile')}
               >
-                <ChevronRight className="w-4 h-4" />
+                {isRTL ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
               </Link>
               <button
                 onClick={handleSignOut}
                 className="text-slate-400 hover:text-rose-400 p-1 rounded-lg hover:bg-rose-950/30 transition-colors"
-                title="Sign Out"
+                title={t('nav.signOut')}
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -255,7 +263,7 @@ export function Sidebar({ className, isCollapsed = false }: SidebarProps) {
             <button
               onClick={handleSignOut}
               className="text-slate-400 hover:text-rose-400 p-1 rounded-lg hover:bg-rose-950/30 transition-colors"
-              title="Sign Out"
+              title={t('nav.signOut')}
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>

@@ -9,8 +9,10 @@ import {
   IsObject,
   ValidateNested,
   IsBoolean,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { SUPPORTED_LANGUAGE_CODES, type SupportedLanguage } from '@platform/types';
 
 export class InAppPreferencesDto {
   @ApiPropertyOptional({ default: true })
@@ -114,4 +116,16 @@ export class UpdateProfileDto {
   @ValidateNested()
   @Type(() => NotificationPreferencesDto)
   notification_preferences?: NotificationPreferencesDto;
+
+  @ApiPropertyOptional({
+    example: 'en',
+    enum: SUPPORTED_LANGUAGE_CODES,
+    description: 'User interface preferred language (independent of course content language)',
+  })
+  @IsString()
+  @IsIn(SUPPORTED_LANGUAGE_CODES as readonly string[], {
+    message: 'preferred_language must be one of the supported language codes (en, es, fr, de, hi, te, zh, ar, ja, pt)',
+  })
+  @IsOptional()
+  preferred_language?: SupportedLanguage;
 }

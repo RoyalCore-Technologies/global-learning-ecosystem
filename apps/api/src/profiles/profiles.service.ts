@@ -104,6 +104,9 @@ export class ProfilesService {
     if (updateDto.notification_preferences !== undefined) {
       payload.notification_preferences = updateDto.notification_preferences;
     }
+    if (updateDto.preferred_language !== undefined) {
+      payload.preferred_language = updateDto.preferred_language;
+    }
 
     const { data: updatedProfile, error } = await client
       .from('profiles')

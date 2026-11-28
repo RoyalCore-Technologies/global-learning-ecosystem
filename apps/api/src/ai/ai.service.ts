@@ -24,6 +24,7 @@ import type {
   AiLearningSessionDetail,
   AiAssessmentSummary,
   AiChatMessage,
+  LearningAgeGroup,
 } from '@platform/types';
 
 @Injectable()
@@ -173,16 +174,38 @@ export class AiService {
       dto.context
     );
 
+    // SEC-FIND-05: Authoritatively resolve user's age classification from database profile.
+    // Client-supplied age_group is untrusted; missing or invalid values fail closed to UNKNOWN.
+    let authoritativeAgeGroup: LearningAgeGroup = 'UNKNOWN';
+    try {
+      const { data: profile } = await client
+        .from('profiles')
+        .select('age_bracket')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (profile?.age_bracket) {
+        authoritativeAgeGroup = this.safetyService.normalizeAgeGroup(profile.age_bracket);
+      }
+    } catch {
+      authoritativeAgeGroup = 'UNKNOWN';
+    }
+
+    // Override any client-provided age_group with server-authoritative classification
+    const contextWithAuthoritativeAge: AiInteractionContext = {
+      ...(authorizedContext || {}),
+      age_group: authoritativeAgeGroup,
+    };
+
     // 2. Evaluate prompt-injection, safety, age calibration & PII redaction
     const safetyEval = this.safetyService.evaluateAndSanitizeInput(
       dto.query,
-      authorizedContext
+      contextWithAuthoritativeAge
     );
 
     const language = safetyEval.sanitizedContext?.preferred_language ||
       this.safetyService.normalizeLanguage(dto.context?.preferred_language);
-    const ageGroup = safetyEval.sanitizedContext?.age_group ||
-      this.safetyService.normalizeAgeGroup(dto.context?.age_group);
+    const ageGroup = authoritativeAgeGroup;
 
     // 3. Fetch or create AI learning session (always enforced by user_id)
     if (currentSessionId) {
@@ -579,9 +602,32 @@ export class AiService {
   ): Promise<AssessmentCheckResponseDto> {
     const client = this.databaseService.getClient(accessToken);
     const authorizedContext = await this.resolveAuthorizedContext(client, userId, dto.context);
+
+    // SEC-FIND-05 / DEFECT-P4B-02: Authoritatively resolve user's age classification from database profile.
+    // Client-supplied age_group is untrusted; missing or invalid values fail closed to UNKNOWN.
+    let authoritativeAgeGroup: LearningAgeGroup = 'UNKNOWN';
+    try {
+      const { data: profile } = await client
+        .from('profiles')
+        .select('age_bracket')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (profile?.age_bracket) {
+        authoritativeAgeGroup = this.safetyService.normalizeAgeGroup(profile.age_bracket);
+      }
+    } catch {
+      authoritativeAgeGroup = 'UNKNOWN';
+    }
+
+    const contextWithAuthoritativeAge: AiInteractionContext = {
+      ...(authorizedContext || {}),
+      age_group: authoritativeAgeGroup,
+    };
+
     const safetyEval = this.safetyService.evaluateAndSanitizeInput(
       dto.topic,
-      authorizedContext
+      contextWithAuthoritativeAge
     );
 
     if (!safetyEval.allowed) {

@@ -3,11 +3,17 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
-import { validateProductionEnvironment } from './config/env-validation.js';
+import { validateProductionEnvironment, validatePaymentEnvironment } from './config/env-validation.js';
 
 async function bootstrap() {
   validateProductionEnvironment();
-  const app = await NestFactory.create(AppModule);
+  validatePaymentEnvironment();
+  const app = await NestFactory.create(AppModule, {
+    rawBody: true,
+  });
+
+  // Enable NestJS graceful shutdown hooks (handles SIGTERM, SIGINT, etc.)
+  app.enableShutdownHooks();
 
   // Security & Cross-Origin
   app.enableCors({

@@ -7,6 +7,7 @@ import { TopNavbar } from './top-navbar';
 import { MobileBottomNav } from './mobile-bottom-nav';
 import { LearnovaLogo } from '@/components/brand/learnova-logo';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import { useI18n, STORAGE_KEY } from '@/lib/i18n';
 import {
   X,
   Sparkles,
@@ -28,9 +29,15 @@ interface AppShellProps {
 export function AppShell({ children, rightAside }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const router = useRouter();
+  const { t } = useI18n();
 
   const handleSignOut = async () => {
     try {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       const supabase = getSupabaseBrowserClient();
       await supabase.auth.signOut();
       setMobileMenuOpen(false);
@@ -57,14 +64,14 @@ export function AppShell({ children, rightAside }: AppShellProps) {
             />
 
             {/* Drawer Content */}
-            <div className="relative w-4/5 max-w-xs bg-surface-base border-r border-surface-border p-6 flex flex-col justify-between z-10 shadow-2xl">
+            <div className="relative w-4/5 max-w-xs bg-surface-base border-e border-surface-border p-6 flex flex-col justify-between z-10 shadow-2xl">
               <div>
                 <div className="flex items-center justify-between pb-6 border-b border-surface-border">
                   <LearnovaLogo size="sm" showTagline href="/dashboard" />
                   <button
                     onClick={() => setMobileMenuOpen(false)}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-surface-elevated"
-                    aria-label="Close menu"
+                    aria-label={t('common.close')}
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -77,7 +84,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-surface-elevated"
                   >
                     <LayoutDashboard className="w-4 h-4 text-brand-indigo-400" />
-                    <span>Dashboard</span>
+                    <span>{t('nav.dashboard')}</span>
                   </Link>
                   <Link
                     href="/explore"
@@ -85,7 +92,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-surface-elevated"
                   >
                     <Compass className="w-4 h-4 text-brand-cyan-400" />
-                    <span>Knowledge Feed</span>
+                    <span>{t('nav.explore')}</span>
                   </Link>
                   <Link
                     href="/courses"
@@ -93,7 +100,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-surface-elevated"
                   >
                     <GraduationCap className="w-4 h-4 text-emerald-400" />
-                    <span>Courses & Tracks</span>
+                    <span>{t('nav.courses')}</span>
                   </Link>
                   <Link
                     href="/communities"
@@ -101,7 +108,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-surface-elevated"
                   >
                     <Users className="w-4 h-4 text-amber-400" />
-                    <span>Communities</span>
+                    <span>{t('nav.communities')}</span>
                   </Link>
                   <Link
                     href="/ai-assistant"
@@ -109,7 +116,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-brand-violet-300 bg-brand-violet-950/40 border border-brand-violet-500/20"
                   >
                     <Sparkles className="w-4 h-4 text-brand-violet-400" />
-                    <span>AI Learning Core</span>
+                    <span>{t('nav.aiAssistant')}</span>
                   </Link>
                   <Link
                     href="/creator"
@@ -117,7 +124,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-surface-elevated"
                   >
                     <Video className="w-4 h-4 text-rose-400" />
-                    <span>Creator Studio</span>
+                    <span>{t('nav.creator')}</span>
                   </Link>
                   <Link
                     href="/messages"
@@ -125,7 +132,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-surface-elevated"
                   >
                     <MessageSquare className="w-4 h-4 text-slate-400" />
-                    <span>Direct Messages</span>
+                    <span>{t('nav.messages')}</span>
                   </Link>
                 </nav>
               </div>
@@ -138,7 +145,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
                   className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl text-sm font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 transition-colors"
                 >
                   <LogOut className="w-4 h-4 shrink-0" />
-                  <span>Sign Out</span>
+                  <span>{t('nav.signOut')}</span>
                 </button>
                 <div className="text-[11px] text-slate-500">
                   Learnova Platform &middot; Knowledge Over Popularity
@@ -160,7 +167,7 @@ export function AppShell({ children, rightAside }: AppShellProps) {
 
             {/* Contextual Right Column (when present on large viewports) */}
             {rightAside && (
-              <aside className="hidden xl:block w-80 p-6 border-l border-surface-border shrink-0">
+              <aside className="hidden xl:block w-80 p-6 border-s border-surface-border shrink-0">
                 {rightAside}
               </aside>
             )}

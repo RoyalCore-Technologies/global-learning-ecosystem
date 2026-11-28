@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { CodeBlock } from '@/components/ui/code-block';
 import { apiClient, streamAiClient, ApiError } from '@/lib/api-client';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import { isDemoModeActive } from '@/lib/demo/demo-service';
 import {
   AI_SUPPORTED_LANGUAGES,
   AI_AGE_GROUPS,
@@ -104,6 +105,11 @@ All model interactions occur securely on the server with prompt-injection defens
 
   const loadPersistedData = useCallback(async () => {
     try {
+      if (isDemoModeActive()) {
+        setIsAuthenticated(true);
+        return;
+      }
+
       const supabase = getSupabaseBrowserClient();
       const {
         data: { session },

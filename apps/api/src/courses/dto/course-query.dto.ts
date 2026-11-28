@@ -30,6 +30,11 @@ export class CourseQueryDto {
   @IsUUID('4', { message: 'instructor_id must be a valid UUID' })
   instructor_id?: string;
 
+  @ApiPropertyOptional({ description: 'Filter by course content language (BCP 47 language code, e.g. en, es, hi, te)' })
+  @IsOptional()
+  @IsString()
+  language?: string;
+
   @ApiPropertyOptional({ default: 1, minimum: 1 })
   @IsOptional()
   @Type(() => Number)

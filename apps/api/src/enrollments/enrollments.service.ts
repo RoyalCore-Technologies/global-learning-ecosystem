@@ -8,6 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { MonetizationService } from '../monetization/monetization.service.js';
 import type { EnrollmentQueryDto } from './dto/enrollment-query.dto.js';
 import type {
   CourseEnrollment,
@@ -21,7 +22,10 @@ import type {
 export class EnrollmentsService {
   private readonly logger = new Logger(EnrollmentsService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+    private readonly monetizationService?: MonetizationService
+  ) {}
 
   /**
    * Helper to validate UUID format.
@@ -62,18 +66,29 @@ export class EnrollmentsService {
       throw new NotFoundException('Course not found or is not published.');
     }
 
-    // Enforce pricing tier honestly
+    // Enforce pricing tier honestly & check monetization entitlements
     const isFree = course.tier === 'FREE' || !course.price_cents || course.price_cents === 0;
     if (!isFree) {
-      throw new HttpException(
-        {
-          statusCode: HttpStatus.PAYMENT_REQUIRED,
-          error: 'Payment Required',
-          message:
-            'Enrollment in premium courses requires active billing checkout (Payment Gateway integration pending M4).',
-        },
-        HttpStatus.PAYMENT_REQUIRED
-      );
+      // Check if user has active entitlement for this course (individual purchase or qualifying tier)
+      let hasEntitlement = false;
+      if (this.monetizationService) {
+        hasEntitlement = await this.monetizationService.verifyCourseAccessEntitlement(
+          userId,
+          course.id
+        );
+      }
+
+      if (!hasEntitlement) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.PAYMENT_REQUIRED,
+            error: 'Payment Required',
+            message:
+              'Enrollment in premium courses requires active billing checkout or a qualifying tier subscription.',
+          },
+          HttpStatus.PAYMENT_REQUIRED
+        );
+      }
     }
 
     // Check if user is already enrolled (idempotency)
