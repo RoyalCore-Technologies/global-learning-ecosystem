@@ -1,17 +1,14 @@
-# LEARNOVA — MASTER BLOCKER REGISTER
+# LEARNOVA — MASTER BLOCKER REGISTER (CENTRAL STATUS)
 
-**Date:** 2026-11-28  
+**Date:** 2026-11-29  
 
-| ID | Blocker | Stage | Status | Owner / Prerequisite |
-| :--- | :--- | :---: | :--- | :--- |
-| **BLK-00** | Git Remote Push (`origin/main`) | 0 | `BLOCKED_EXTERNAL` | Networked host with GitHub push access (`git push origin main`) |
-| **BLK-01** | `pnpm-lock.yaml` Multi-Doc Repair, `--frozen-lockfile` & `pnpm audit --prod` | 2 | `BLOCKED_EXTERNAL` | Networked CI runner with `registry.npmjs.org` access |
-| **BLK-02** | Live Supabase Staging Project, PITR & Migrations `001`–`013` | 3 | `BLOCKED_EXTERNAL` | Authorized Adult Cloud Account Holder |
-| **BLK-03** | Live Redis / Upstash Fail-Closed Rate Limiting | 3 | `BLOCKED_EXTERNAL` | Authorized Adult Cloud Account Holder |
-| **BLK-04** | Authenticated User Export | 1 | `COMPLETE` (Local) | Staging E2E verification in Stage 4 |
-| **BLK-05** | External Adapters (Resend, R2, Sentry, Malware Scan, Sandbox Payments) | 3 | `BLOCKED_EXTERNAL` | Authorized Adult Cloud Account Holder |
-| **BLK-06** | Child Safety & Guardian Consent E2E | 1 | `COMPLETE` (Local) | Live Supabase + Resend in Stage 4 + `BLK-07` |
-| **BLK-07** | Independent Legal, Privacy & Child Safeguarding Sign-Off | 6 | `BLOCKED_EXTERNAL` | Qualified Legal & Safeguarding Reviewer |
-| **BLK-08** | Messaging Persistence & Admin Telemetry | 1 | `COMPLETE` (Local) | Live Supabase verification in Stage 4 |
-| **BLK-09** | Compatible ESLint (`8.57.x` + `eslint-config-next@15.5.28`) & `pnpm lint` | 2 | `BLOCKED_EXTERNAL` | Networked CI runner |
-| **BLK-10** | Playwright Chromium Install & Staging Browser Execution | 2 / 5 | `BLOCKED_EXTERNAL` | Networked CI runner + live Stage 3/4 staging URL |
+| ID | Blocker | Category Status | Evidence / Next Action |
+| :--- | :--- | :--- | :--- |
+| **BLK-00** | GitHub remote push (`origin/main`) | **Blocked** (Offline) | `git ls-remote` offline; run `git push origin main` when online |
+| **BLK-01** | `pnpm-lock.yaml` repair, `--frozen-lockfile`, `pnpm audit --prod` | **Blocked** (Offline) | Multi-doc lockfile (lines 1, 158) + offline; run in networked runner |
+| **BLK-02** | Supabase staging, PITR & migrations `001`–`013` | **Awaiting adult authorization** | PGlite `103/103` passed; adult provisions & authorizes remote migrations |
+| **BLK-03** | Redis distributed rate limiting | **Awaiting adult authorization** | Fail-closed tested locally; adult provisions TLS `REDIS_URL` |
+| **BLK-05** | Resend, R2, Sentry, Malware Scan, Sandbox Payments | **Awaiting adult authorization** | Adapters unit-tested; adult provisions accounts & staging secrets |
+| **BLK-07** | Independent legal, privacy & safeguarding sign-off | **Awaiting adult authorization** | `STAGE_6_GOVERNANCE_REVIEW_PACKAGE.md` prepared for qualified reviewer |
+| **BLK-09** | ESLint `8.57.x` + `eslint-config-next@15.5.28` + `pnpm lint` | **Blocked** (Offline) | `next lint` fails on global ESLint `6.4.0`; install & run in networked runner |
+| **BLK-10** | Playwright Chromium install & staging E2E | **Blocked** (Offline) | `0` executed locally (`NO_BROWSER`); run in networked CI against staging |

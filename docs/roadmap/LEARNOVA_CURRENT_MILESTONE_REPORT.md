@@ -1,19 +1,12 @@
-# LEARNOVA — CURRENT MILESTONE REPORT (STAGE 0 & STAGE 1)
+# LEARNOVA — CURRENT MILESTONE REPORT
 
-**Date:** 2026-11-28  
-**Current Milestone:** Stage 0 (Git Checkpoint & Master Roadmap) + Stage 1 (Global Product Capability Audit)  
-**Exact Next Milestone:** Stage 2 (Networked CI & Dependency Closure) + Stage 3 (Adult-Authorized Staging Infrastructure)
+**Date:** 2026-11-29  
+**Current Milestone:** Stage 2 Execution & Stage 3 Activation Handoff  
+**Exact Next Milestone:** Execute Stage 2 on a **networked CI runner** (`git push origin main` + lockfile/audit/lint/Playwright) and execute Stage 3 **adult-authorized staging cloud & DB activation**.
 
----
-
-## 1. Summary of Completed Local Work
-
-- **Stage 1 Capability Audit & Gap Closure:** Completed across 18 product areas (`804` tests passing across `91` files: `@platform/types` 37, `@platform/db` 103 PGlite, `@platform/api` 387, `@platform/web` 277; `tsc --noEmit` API/Web/DB = 0 errors; `@platform/api` & `@platform/web` builds pass).
-- **Roadmap & Governance Baseline:** Created `LEARNOVA_MASTER_ROADMAP.md`, `LEARNOVA_FEATURE_COMPLETION_MATRIX.md`, `LEARNOVA_DEPENDENCY_GRAPH.md`, `LEARNOVA_BLOCKER_REGISTER.md`, and `LEARNOVA_EXECUTION_ORDER.md`.
-- **Feature Status Counts (19 Matrix Rows):**
-  - `COMPLETE`: **3** (Internationalization & RTL, PWA & Offline Behavior, Demo Mode Isolation)
-  - `IMPLEMENTED_UNVERIFIED`: **12** (Auth/Profiles, Founder/Admin, Courses, Educator/Creator, Communities, Messaging, Notifications, Search/Discovery, Moderation/Reporting, Child Safety/Guardianship, Admin Telemetry, Privacy/Export)
-  - `PARTIAL`: **2** (AI Learning Assistance, Accessibility & Responsiveness)
-  - `BLOCKED_EXTERNAL`: **2** (Storage & Media Access, Monetization & Creator Earnings)
-  - `UI_ONLY_OR_MOCKED`: **0** (outside explicit demo mode)
-  - `NOT_IMPLEMENTED`: **0** (for core planned MVP modules; Stage 7 prod pilot remains future)
+## Status Breakdown
+- **Executed successfully:** Local checkpoints (`babc51c` → `982c669` → `923afa2`), `804/804` local tests (`91` files), API/Web/DB `tsc --noEmit`, API & Web production builds, secret scan (`NO_SECRETS_FOUND`).
+- **Prepared:** Stage 2 networked CI command package, Stage 3 adult handoff checklist (`STAGE_3_ADULT_HANDOFF_CHECKLIST.md`), Stage 6 governance package (`STAGE_6_GOVERNANCE_REVIEW_PACKAGE.md`).
+- **Failed (Offline Pre-Check):** `pnpm audit --prod` (`ERR_PNPM_BROKEN_LOCKFILE`), `pnpm --filter @platform/web lint` (system ESLint `6.4.0` incompatible with Next 15).
+- **Blocked:** GitHub remote push (`BLK-00`), networked lockfile/frozen-install/audit (`BLK-01`), ESLint (`BLK-09`), Playwright Chromium execution (`BLK-10`).
+- **Awaiting adult authorization:** Supabase + PITR + `001`–`013` (`BLK-02`), Redis (`BLK-03`), Resend/R2/Sentry/AV/Sandbox Payments (`BLK-05`), independent legal & safeguarding sign-off (`BLK-07`).

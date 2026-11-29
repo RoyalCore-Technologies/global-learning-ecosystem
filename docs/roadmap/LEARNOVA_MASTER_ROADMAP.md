@@ -1,28 +1,15 @@
-# LEARNOVA — MASTER ROADMAP (SINGLE SOURCE OF TRUTH)
+# LEARNOVA — MASTER ROADMAP (CENTRAL STATUS)
 
-**Project:** Learnova — Where Knowledge Connects (`RoyalCore-Technologies/global-learning-ecosystem`)  
-**Date:** 2026-11-28  
-**Current Stage:** Stage 0 & Stage 1 (Local Git Checkpoint + Global Capability Audit Complete) → **Next:** Stage 2 (Networked CI & Dependency Closure)
+**Date:** 2026-11-29  
+**Baseline:** `main` (`923afa2` + Stage 2/3/6 docs commit pending push)
 
----
-
-## 1. Historical Milestones Preserved (Original Roadmap & H–N)
-
-- **Original Foundation (M1–M6.1):** Role security (`001`), Master schema (`002`), Storage buckets (`003`), Social (`004`), Learning (`005`), Creator/Community (`006`), AI (`007`–`009`), Monetization (`010`).
-- **Phases H–J (Hardening & Integration):** Child safety & privacy (`011`), Global localization (`012`), Monetization inbox hardening (`013`), Resend/R2/Sentry adapters, export route auth (`BLK-04` closed locally), settings/admin/messages wiring.
-- **Phases K–N (Verification & Staging Prep):** Messaging persistence (`MessagesModule`, `BLK-08` closed locally), Admin telemetry (`GET /api/v1/reports/telemetry`), PGlite RLS/RPC tests (`messaging-rls.spec.ts`), `013` RPC `service_role` hardening, Playwright staging blueprint (`playwright.config.ts`, `e2e/staging-acceptance.spec.ts`), and CI workflow hardening (`.github/workflows/staging.yml`).
-
----
-
-## 2. Dependency-Ordered Stages (0–7)
-
-| Stage | Name | Status | Exit Gate |
+| Stage | Name | Category Status | Notes |
 | :---: | :--- | :--- | :--- |
-| **0** | Repository & Project Control | **COMPLETE (Local Commit; Push Blocked Offline)** | Clean checkpoint commit on `main`, single Master Roadmap, Matrix, Dependency Graph, Blocker Register |
-| **1** | Global Product Capability Audit | **COMPLETE (Local)** | 18 product areas audited against source/DB/tests; local gaps closed (`804` tests passing) |
-| **2** | Engineering & Dependency Closure | **BLOCKED_EXTERNAL (Offline Runner)** | `pnpm-lock.yaml` repaired, `--frozen-lockfile`, `pnpm audit --prod`, ESLint + `pnpm lint`, Playwright Chromium install |
-| **3** | Staging Infrastructure & Activation | **BLOCKED_EXTERNAL (Adult Approval)** | Adult-authorized Supabase (PITR + `001`–`013`), Redis, Resend, R2, Sentry, Malware Scanner, Sandbox Payments |
-| **4** | Live Integration Verification | **BLOCKED_EXTERNAL (Requires Stage 3)** | Live Auth, DB/RLS, Storage, Email, Messaging, AI, Sandbox Webhooks, Creator flows verified |
-| **5** | Browser Acceptance, Security & Perf | **BLOCKED_EXTERNAL (Requires Stage 2 & 4)** | Playwright desktop/mobile suite (`e2e/staging-acceptance.spec.ts`), recovery drill, security & perf tests pass |
-| **6** | Independent Legal & Safeguarding Approval | **BLOCKED_EXTERNAL (Human Governance)** | Independent legal, privacy (GDPR/COPPA), child safeguarding, Terms/Privacy sign-off (`BLK-07`) |
-| **7** | Production Readiness & Controlled Launch | **NOT_IMPLEMENTED (Requires Stage 5 & 6)** | Production infra, PITR, monitoring, owner deploy approval, controlled adult/pilot launch |
+| **0** | Repository & Project Control | **Executed successfully (Local) / Blocked (Push)** | Local checkpoints committed; `git push origin main` blocked offline (`BLK-00`) |
+| **1** | Global Product Capability Audit | **Executed successfully (Local)** | 18 areas audited; `804/804` local tests, `tsc --noEmit` (API/Web/DB), builds pass |
+| **2** | Engineering & Dependency Closure | **Prepared (Blueprint) / Blocked (Offline)** | 14-step sequence ready; lockfile, audit, ESLint, Chromium E2E blocked offline (`BLK-01`, `BLK-09`, `BLK-10`) |
+| **3** | Staging Infrastructure & Activation | **Prepared / Awaiting adult authorization** | `STAGE_3_ADULT_HANDOFF_CHECKLIST.md` ready (`BLK-02`, `BLK-03`, `BLK-05`) |
+| **4** | Live Integration Verification | **Blocked (Requires Stage 2 & 3)** | Live Auth, DB/RLS, Storage, Email, Messaging, AI, Sandbox Webhooks |
+| **5** | Browser Acceptance, Security & Recovery | **Prepared / Blocked (Requires Stage 2 & 4)** | `e2e/staging-acceptance.spec.ts` + PITR drill |
+| **6** | Independent Legal & Safeguarding Approval | **Prepared / Awaiting adult authorization** | `STAGE_6_GOVERNANCE_REVIEW_PACKAGE.md` ready (`BLK-07`) |
+| **7** | Production Readiness & Controlled Launch | **Blocked (Requires Stage 5 & 6)** | Production deploy & pilot launch |
