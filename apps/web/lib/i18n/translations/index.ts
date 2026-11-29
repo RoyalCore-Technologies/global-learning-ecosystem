@@ -30,13 +30,13 @@ export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
 /**
  * Resolves a nested key in an object (e.g. "nav.dashboard").
  */
-function resolvePath(obj: any, path: string): string | undefined {
+function resolvePath(obj: unknown, path: string): string | undefined {
   if (!obj || typeof obj !== 'object') return undefined;
   const parts = path.split('.');
-  let current: any = obj;
+  let current: unknown = obj;
   for (const part of parts) {
     if (current && typeof current === 'object' && part in current) {
-      current = current[part];
+      current = (current as Record<string, unknown>)[part];
     } else {
       return undefined;
     }

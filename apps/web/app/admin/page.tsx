@@ -84,16 +84,32 @@ export default function AdminOperationsPage() {
       }
 
       try {
+        interface RawReportItem {
+          id: string;
+          target_type?: 'POST' | 'COMMENT' | 'USER';
+          reason?: string;
+          reporter_id?: string;
+          severity?: 'LOW' | 'MEDIUM' | 'HIGH';
+          created_at?: string;
+          status?: 'PENDING' | 'RESOLVED' | 'DISMISSED';
+        }
+        interface TelemetryPayload {
+          activeUsers: number | null;
+          totalCourses: number | null;
+          totalCommunities: number | null;
+          pendingReports: number | null;
+          generatedAt?: string;
+        }
         const [reportsResult, telemetryResult] = await Promise.allSettled([
-          apiClient<any>('reports?limit=20'),
-          apiClient<any>('reports/telemetry'),
+          apiClient<RawReportItem[]>('reports?limit=20'),
+          apiClient<TelemetryPayload>('reports/telemetry'),
         ]);
 
         if (reportsResult.status === 'fulfilled') {
-          const items = Array.isArray((reportsResult.value as any).data)
-            ? (reportsResult.value as any).data
+          const items = Array.isArray(reportsResult.value.data)
+            ? reportsResult.value.data
             : [];
-          const mapped: ModerationReport[] = items.map((r: any) => ({
+          const mapped: ModerationReport[] = items.map((r) => ({
             id: r.id,
             targetType: r.target_type || 'POST',
             reason: r.reason || 'Reported content',
@@ -115,7 +131,7 @@ export default function AdminOperationsPage() {
         }
 
         if (telemetryResult.status === 'fulfilled' && active) {
-          setTelemetry((telemetryResult.value as any).data ?? null);
+          setTelemetry(telemetryResult.value.data ?? null);
         } else if (telemetryResult.status === 'rejected' && active) {
           const err = telemetryResult.reason;
           if (err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
@@ -203,7 +219,7 @@ export default function AdminOperationsPage() {
               size="sm"
               variant={activeTab === tab.id ? 'primary' : 'outline'}
               leftIcon={tab.icon}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
             >
               {tab.label}
             </Button>

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import React from 'react';
-import { Input, Textarea } from './input';
+import * as fs from 'fs';
+import * as path from 'path';
+import { Input } from './input';
 
 describe('DEFECT-P4C-02: RTL Input & Textarea Logical Alignment', () => {
   it('applies logical text-start class on input wrapper', () => {
@@ -10,8 +12,6 @@ describe('DEFECT-P4C-02: RTL Input & Textarea Logical Alignment', () => {
 
   it('ensures input and textarea components use logical spacing tokens (start/end, ps/pe)', () => {
     // Read input.tsx source to verify absence of physical pl-10/pr-10/left-3.5/text-left
-    const fs = require('fs');
-    const path = require('path');
     const inputSource = fs.readFileSync(path.join(__dirname, 'input.tsx'), 'utf8');
 
     // Must use logical classes

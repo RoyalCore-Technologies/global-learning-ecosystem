@@ -345,8 +345,8 @@ All model interactions occur securely on the server with prompt-injection defens
       if (receivedComplete) {
         loadPersistedData();
       }
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
+    } catch (err: unknown) {
+      if (typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError') {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === streamingMsgId
@@ -398,7 +398,7 @@ All model interactions occur securely on the server with prompt-injection defens
             : res.error?.message || 'Failed to generate assessment'
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       const apiErr = err as ApiError;
       setAssessmentError(
         apiErr?.statusCode === 401
@@ -440,7 +440,7 @@ All model interactions occur securely on the server with prompt-injection defens
             : res.error?.message || 'Failed to grade assessment'
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       const apiErr = err as ApiError;
       setAssessmentError(apiErr?.message || 'Could not evaluate assessment submission.');
     } finally {

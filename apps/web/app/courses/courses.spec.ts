@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Course, CourseEnrollment, CourseModule, Lesson } from '@platform/types';
 import { UserRole } from '@platform/types';
-import { apiClient, ApiError } from '../../lib/api-client.js';
+import { apiClient } from '../../lib/api-client.js';
 import { getAiLocaleConfig, AI_SUPPORTED_LANGUAGES, AI_AGE_GROUPS } from '../../lib/i18n/ai-locales.js';
 
 describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
@@ -91,11 +91,11 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         }),
       });
 
-      const res = await apiClient<Course[]>('courses', { skipAuth: true });
+      const res = await apiClient<Course[]>('courses', { skipAuth: true }) as Awaited<ReturnType<typeof apiClient<Course[]>>> & { total?: number };
       expect(res.success).toBe(true);
       expect(res.data).toHaveLength(1);
       expect(res.data[0].title).toBe('Distributed Systems Architecture');
-      expect((res as any).total).toBe(1);
+      expect(res.total).toBe(1);
       expect(res.data[0].instructor?.display_name).toBe('Prof. Marcus Vance');
       expect(res.data[0].enrolled_count).toBe(42);
     });
@@ -206,12 +206,12 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
       const res = await apiClient<CourseEnrollment>('courses/c0000000-0000-4000-8000-000000000001/enroll', {
         method: 'POST',
         skipAuth: true,
-      });
+      }) as Awaited<ReturnType<typeof apiClient<CourseEnrollment>>> & { message?: string };
 
       expect(res.success).toBe(true);
       expect(res.data.id).toBe('existing-enrollment-99');
       expect(res.data.progress_percentage).toBe(35);
-      expect((res as any).message).toBe('Already enrolled in this course.');
+      expect(res.message).toBe('Already enrolled in this course.');
     });
 
     it('honestly rejects premium courses with HTTP 402 without simulated payment', async () => {
@@ -293,10 +293,10 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         }),
       });
 
-      const res = await apiClient<CourseEnrollment[]>('me/enrollments', { skipAuth: true });
+      const res = await apiClient<CourseEnrollment[]>('me/enrollments', { skipAuth: true }) as Awaited<ReturnType<typeof apiClient<CourseEnrollment[]>>> & { total?: number };
       expect(res.success).toBe(true);
       expect(res.data).toEqual([]);
-      expect((res as any).total).toBe(0);
+      expect(res.total).toBe(0);
     });
   });
 
@@ -330,11 +330,13 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         method: 'POST',
         body: JSON.stringify({ is_completed: true }),
         skipAuth: true,
-      });
+      }) as Awaited<ReturnType<typeof apiClient<typeof mockProgress>>> & {
+        enrollment?: { progress_percentage: number };
+      };
 
       expect(res.success).toBe(true);
       expect(res.data.is_completed).toBe(true);
-      expect((res as any).enrollment.progress_percentage).toBe(75);
+      expect(res.enrollment?.progress_percentage).toBe(75);
     });
   });
 
@@ -483,11 +485,11 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
   describe('Contextual AI Learning Companion & Adaptive Mastery (M5.4)', () => {
     it('constructs contextual AI query payload with course and active lesson metadata', async () => {
       let capturedUrl = '';
-      let capturedBody: any = null;
+      let capturedBody: { context: { course_id: string; lesson_id: string; current_lesson_title: string } } | null = null;
 
-      globalThis.fetch = vi.fn().mockImplementation((url: string, opts: any) => {
+      globalThis.fetch = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
         capturedUrl = url;
-        capturedBody = JSON.parse(opts.body);
+        capturedBody = JSON.parse(String(opts?.body));
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -505,7 +507,7 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         });
       });
 
-      const res = await apiClient<{ response: any; session_id: string }>('ai/query', {
+      const res = await apiClient<{ response: { provider: string }; session_id: string }>('ai/query', {
         method: 'POST',
         body: JSON.stringify({
           query: 'Explain the safety invariant',
@@ -521,17 +523,17 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
 
       expect(res.success).toBe(true);
       expect(capturedUrl).toContain('/api/v1/ai/query');
-      expect(capturedBody.context.course_id).toBe('c-1');
-      expect(capturedBody.context.lesson_id).toBe('les-1');
-      expect(capturedBody.context.current_lesson_title).toBe('Raft Consensus Protocol');
+      expect(capturedBody?.context.course_id).toBe('c-1');
+      expect(capturedBody?.context.lesson_id).toBe('les-1');
+      expect(capturedBody?.context.current_lesson_title).toBe('Raft Consensus Protocol');
       expect(res.data?.response.provider).toBe('learnova-academic-engine');
     });
 
     it('submits lesson assessment answers and verifies SM-2 mastery feedback', async () => {
-      let submittedBody: any = null;
+      let submittedBody: Record<string, unknown> | null = null;
 
-      globalThis.fetch = vi.fn().mockImplementation((_url: string, opts: any) => {
-        submittedBody = JSON.parse(opts.body);
+      globalThis.fetch = vi.fn().mockImplementation((_url: string, opts?: RequestInit) => {
+        submittedBody = JSON.parse(String(opts?.body));
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -604,7 +606,11 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         }),
       });
 
-      const res = await apiClient<any>('ai/adaptive/recommendations');
+      const res = await apiClient<{
+        overall_mastery_percentage: number;
+        due_reviews: Array<{ review_interval_days: number }>;
+        recommended_actions: Array<{ type: string }>;
+      }>('ai/adaptive/recommendations');
 
       expect(res.success).toBe(true);
       expect(res.data?.overall_mastery_percentage).toBe(85);
@@ -652,7 +658,7 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         }),
       });
 
-      const res = await apiClient<any[]>('ai/sessions?courseId=c-1&lessonId=les-1');
+      const res = await apiClient<Array<{ id: string; language: string }>>('ai/sessions?courseId=c-1&lessonId=les-1');
       expect(res.success).toBe(true);
       expect(res.data).toHaveLength(1);
       expect(res.data[0].id).toBe('sess-persisted-1');
@@ -680,7 +686,7 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         }),
       });
 
-      const res = await apiClient<any>('monetization/checkout/session', {
+      const res = await apiClient<{ session_id: string; amount_cents: number; checkout_url: string }>('monetization/checkout/session', {
         method: 'POST',
         body: JSON.stringify({
           course_id: 'c-premium-100',
@@ -713,7 +719,7 @@ describe('Learnova Course Catalog & Syllabus UI Integration (M3.4)', () => {
         }),
       });
 
-      const res = await apiClient<any>('monetization/entitlements/me');
+      const res = await apiClient<{ tier: string; features: string[] }>('monetization/entitlements/me');
       expect(res.success).toBe(true);
       expect(res.data.tier).toBe('PRO_LEARNER');
       expect(res.data.features).toContain('pro_courses');

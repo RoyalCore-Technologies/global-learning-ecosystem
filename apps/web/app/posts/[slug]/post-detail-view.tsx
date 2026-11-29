@@ -89,8 +89,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
       } else {
         setError('Knowledge post not found.');
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to load post.');
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : null) || 'Failed to load post.');
     } finally {
       setLoading(false);
     }
@@ -160,8 +160,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
           setUpvoteCount((prev) => (res.data!.isInteracted ? prev + 1 : Math.max(0, prev - 1)));
         }
       }
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to toggle interaction.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to toggle interaction.');
       setTimeout(() => setActionFeedback(null), 3000);
     }
   };
@@ -185,8 +185,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
         setActionFeedback(res.data.isBookmarked ? 'Post saved to reading list.' : 'Post removed from reading list.');
         setTimeout(() => setActionFeedback(null), 2500);
       }
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to save bookmark.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to save bookmark.');
       setTimeout(() => setActionFeedback(null), 3000);
     }
   };
@@ -230,8 +230,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
         // Refresh comments tree
         fetchComments(post.id);
       }
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to submit comment.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to submit comment.');
       setTimeout(() => setActionFeedback(null), 3000);
     } finally {
       setSubmittingComment(false);
@@ -243,8 +243,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
     try {
       await apiClient(`comments/${commentId}/pin`, { method: 'POST' });
       if (post) fetchComments(post.id);
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to pin comment.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to pin comment.');
       setTimeout(() => setActionFeedback(null), 3000);
     }
   };
@@ -254,8 +254,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
     try {
       await apiClient(`comments/${commentId}/solution`, { method: 'POST' });
       if (post) fetchComments(post.id);
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to mark solution.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to mark solution.');
       setTimeout(() => setActionFeedback(null), 3000);
     }
   };
@@ -265,8 +265,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
     try {
       await apiClient(`comments/${commentId}`, { method: 'DELETE' });
       if (post) fetchComments(post.id);
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to delete comment.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to delete comment.');
       setTimeout(() => setActionFeedback(null), 3000);
     }
   };

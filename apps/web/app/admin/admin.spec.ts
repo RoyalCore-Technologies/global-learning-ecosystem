@@ -56,10 +56,10 @@ describe('Platform Administration & Operations (Part 15)', () => {
       );
 
     try {
-      const queue = await apiClient<any>('reports?limit=20');
-      expect((queue as any).data).toHaveLength(1);
-      const telemetry = await apiClient<any>('reports/telemetry');
-      expect((telemetry as any).data.activeUsers).toBe(120);
+      const queue = await apiClient<{ data: Array<{ id: string; status: string }> }>('reports?limit=20');
+      expect(queue.data).toHaveLength(1);
+      const telemetry = await apiClient<{ data: { activeUsers: number } }>('reports/telemetry');
+      expect(telemetry.data.activeUsers).toBe(120);
       await expect(apiClient('reports/telemetry')).rejects.toThrow(ApiError);
       expect(fetchSpy).toHaveBeenCalledTimes(3);
     } finally {

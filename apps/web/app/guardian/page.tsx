@@ -55,8 +55,8 @@ export default function GuardianPortalPage() {
       if (res.data) {
         setWards(res.data);
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to load scholar wards.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to load scholar wards.');
     } finally {
       setLoading(false);
     }
@@ -89,8 +89,8 @@ export default function GuardianPortalPage() {
         setActiveChildForContact(null);
         await fetchWards();
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to add approved contact.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to add approved contact.');
     } finally {
       setActionLoading(false);
     }
@@ -105,8 +105,8 @@ export default function GuardianPortalPage() {
       });
       setSuccessMessage('Approved contact removed. Communication permissions updated.');
       await fetchWards();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to remove contact.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to remove contact.');
     } finally {
       setActionLoading(false);
     }
@@ -132,8 +132,8 @@ export default function GuardianPortalPage() {
       setRevokeChildId(null);
       setRevokeReason('');
       await fetchWards();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to revoke consent.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to revoke consent.');
     } finally {
       setActionLoading(false);
     }
@@ -424,7 +424,9 @@ export default function GuardianPortalPage() {
                           <div>
                             <select
                               value={newContactRelationship}
-                              onChange={(e: any) => setNewContactRelationship(e.target.value)}
+                              onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                                setNewContactRelationship(e.target.value as typeof newContactRelationship)
+                              }
                               className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm"
                               aria-label="Relationship category"
                             >

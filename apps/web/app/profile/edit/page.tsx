@@ -144,8 +144,8 @@ export default function EditProfilePage() {
           }
         }, 1200);
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || t('settings.saveError'));
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || t('settings.saveError'));
     } finally {
       setSaving(false);
     }

@@ -87,14 +87,14 @@ export default function ExploreFeedPage() {
       const tagParam = activeCategory !== 'all' ? `&tag=${activeCategory}` : '';
       const searchParam = searchQuery.trim() ? `&search=${encodeURIComponent(searchQuery.trim())}` : '';
 
-      const res = await apiClient<{ data: Post[] }>(
+      const res = await apiClient<{ data?: Post[] } | Post[]>(
         `posts?feed=${activeSort}${typeParam}${tagParam}${searchParam}&limit=25`
       );
 
-      if (res.data && Array.isArray((res.data as any).data)) {
-        setPosts((res.data as any).data);
+      if (res.data && !Array.isArray(res.data) && Array.isArray(res.data.data)) {
+        setPosts(res.data.data);
       } else if (Array.isArray(res.data)) {
-        setPosts(res.data as any);
+        setPosts(res.data);
       } else {
         setPosts([]);
       }
@@ -153,8 +153,8 @@ export default function ExploreFeedPage() {
           })
         );
       }
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to record interaction.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to record interaction.');
       setTimeout(() => setActionFeedback(null), 3000);
     }
   };
@@ -190,8 +190,8 @@ export default function ExploreFeedPage() {
         setActionFeedback(res.data.isBookmarked ? 'Saved to reading list.' : 'Removed from reading list.');
         setTimeout(() => setActionFeedback(null), 2500);
       }
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to bookmark post.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to bookmark post.');
       setTimeout(() => setActionFeedback(null), 3000);
     }
   };
@@ -234,8 +234,8 @@ export default function ExploreFeedPage() {
         setActionFeedback('Insight published successfully to the Knowledge Feed!');
         setTimeout(() => setActionFeedback(null), 4000);
       }
-    } catch (err: any) {
-      setActionFeedback(err.message || 'Failed to publish post.');
+    } catch (err: unknown) {
+      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to publish post.');
       setTimeout(() => setActionFeedback(null), 4000);
     } finally {
       setIsSubmittingPost(false);
@@ -270,7 +270,7 @@ export default function ExploreFeedPage() {
         </p>
         <div className="pt-2 border-t border-surface-border/60 flex items-center justify-between text-[11px] text-slate-400">
           <span>Your Role:</span>
-          <Badge roleType={currentUserRole as any} isVerified={currentUserRole !== 'STUDENT'} />
+          <Badge roleType={currentUserRole as React.ComponentProps<typeof Badge>['roleType']} isVerified={currentUserRole !== 'STUDENT'} />
         </div>
       </Card>
 
@@ -452,7 +452,7 @@ export default function ExploreFeedPage() {
                   </label>
                   <select
                     value={composeType}
-                    onChange={(e) => setComposeType(e.target.value as any)}
+                    onChange={(e) => setComposeType(e.target.value as typeof composeType)}
                     className="w-full px-3 py-2 rounded-xl bg-surface-subtle/80 border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
                   >
                     <option value="ARTICLE">Research Article</option>
@@ -630,7 +630,7 @@ export default function ExploreFeedPage() {
                               {post.author.display_name}
                             </span>
                             {post.author.role && (
-                              <Badge roleType={post.author.role as any} isVerified={post.author.role !== 'STUDENT'} />
+                              <Badge roleType={post.author.role as React.ComponentProps<typeof Badge>['roleType']} isVerified={post.author.role !== 'STUDENT'} />
                             )}
                           </div>
                           <p className="text-[11px] text-slate-400">

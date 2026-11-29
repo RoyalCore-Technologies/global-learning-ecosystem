@@ -346,7 +346,7 @@ export const DEMO_ENROLLMENTS: CourseEnrollment[] = [
 /**
  * Adaptive Concept Mastery Recommendations for the Student Dashboard.
  */
-export const DEMO_ADAPTIVE_DATA: AdaptiveRecommendationsDto & { mastery_records: any[] } = {
+export const DEMO_ADAPTIVE_DATA: AdaptiveRecommendationsDto & { mastery_records: Array<Record<string, unknown>> } = {
   learner_id: DEMO_STUDENT.id,
   overall_mastery_percentage: 85,
   total_concepts_tracked: 12,
@@ -454,7 +454,7 @@ export const DEMO_ADAPTIVE_DATA: AdaptiveRecommendationsDto & { mastery_records:
  * Fictional, Simulated Guardian Supervision Records for Child Safety Showcase.
  * Strictly labeled as simulated demonstration data.
  */
-export const DEMO_WARD_DETAILS: (WardDetails & { child?: any })[] = [
+export const DEMO_WARD_DETAILS: (WardDetails & { child?: Record<string, unknown> })[] = [
   {
     child_id: DEMO_STUDENT.id,
     username: DEMO_STUDENT.username,

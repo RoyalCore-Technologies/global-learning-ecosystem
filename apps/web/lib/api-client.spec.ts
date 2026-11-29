@@ -76,7 +76,7 @@ describe('Learnova API Client (Authenticated Transport)', () => {
       body,
     });
 
-    const received: any[] = [];
+    const received: Array<{ event: string; delta?: string }> = [];
     await streamAiClient('ai/query/stream', { query: 'hi' }, (chunk) => received.push(chunk));
 
     expect(received.map((c) => c.event)).toEqual(['session', 'delta', 'delta', 'complete']);

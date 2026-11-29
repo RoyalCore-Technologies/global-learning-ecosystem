@@ -2,14 +2,14 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { 
-  Search, 
-  BookOpen, 
-  Users, 
-  Sparkles, 
-  FileText, 
-  Command, 
-  ArrowRight, 
+import {
+  Search,
+  BookOpen,
+  Users,
+  Sparkles,
+  FileText,
+  Command,
+  ArrowRight,
   X
 } from 'lucide-react';
 
@@ -226,7 +226,7 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
         <div className="max-h-96 overflow-y-auto p-2 divide-y divide-slate-800/40" role="listbox">
           {filteredItems.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-500">
-              No matching results found for "{query}"
+              No matching results found for &quot;{query}&quot;
             </div>
           ) : (
             filteredItems.map((item, idx) => {

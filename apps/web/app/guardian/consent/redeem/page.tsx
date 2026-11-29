@@ -23,7 +23,7 @@ function RedeemConsentContent() {
   const searchParams = useSearchParams();
   const [token, setToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [successResult, setSuccessResult] = useState<any | null>(null);
+  const [successResult, setSuccessResult] = useState<{ child_id?: string; guardian_email?: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,7 +43,7 @@ function RedeemConsentContent() {
     try {
       setSubmitting(true);
       setErrorMessage(null);
-      const res = await apiClient<any>('safety/guardian/consent/redeem', {
+      const res = await apiClient<{ child_id?: string; guardian_email?: string }>('safety/guardian/consent/redeem', {
         method: 'POST',
         body: JSON.stringify({ token: token.trim() }),
       });
@@ -51,9 +51,9 @@ function RedeemConsentContent() {
       if (res.data) {
         setSuccessResult(res.data);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setErrorMessage(
-        err.message || 'Failed to redeem consent token. Please ensure your account email matches the invitation.'
+        (err instanceof Error ? err.message : null) || 'Failed to redeem consent token. Please ensure your account email matches the invitation.'
       );
     } finally {
       setSubmitting(false);

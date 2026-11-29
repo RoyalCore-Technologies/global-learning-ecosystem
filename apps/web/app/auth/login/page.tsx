@@ -62,8 +62,10 @@ function LoginForm() {
       } else {
         router.push('/dashboard');
       }
-    } catch (err: any) {
-      setError(err?.message || 'A network error occurred while connecting to authentication servers.');
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'A network error occurred while connecting to authentication servers.'
+      );
       setIsLoading(false);
     }
   };

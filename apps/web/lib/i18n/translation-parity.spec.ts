@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SUPPORTED_LANGUAGE_CODES, type SupportedLanguage } from '@platform/types';
+import { SUPPORTED_LANGUAGE_CODES } from '@platform/types';
 import { TRANSLATIONS } from './translations';
 import { en } from './translations/en';
 
@@ -12,12 +12,12 @@ describe('Translation Catalogs Parity and Quality', () => {
   });
 
   it('ensures every language has complete key parity with the canonical dictionary', () => {
-    function getKeys(obj: Record<string, any>, prefix = ''): string[] {
+    function getKeys(obj: Record<string, unknown>, prefix = ''): string[] {
       let keys: string[] = [];
       for (const [k, v] of Object.entries(obj)) {
         const fullKey = prefix ? `${prefix}.${k}` : k;
         if (typeof v === 'object' && v !== null) {
-          keys = keys.concat(getKeys(v, fullKey));
+          keys = keys.concat(getKeys(v as Record<string, unknown>, fullKey));
         } else {
           keys.push(fullKey);
         }
@@ -40,9 +40,9 @@ describe('Translation Catalogs Parity and Quality', () => {
       // Ensure no empty strings
       canonicalKeys.forEach((key) => {
         const parts = key.split('.');
-        let val: any = dict;
+        let val: unknown = dict;
         for (const p of parts) {
-          val = val[p];
+          val = (val as Record<string, unknown>)[p];
         }
         expect(
           typeof val === 'string' && val.trim().length > 0,

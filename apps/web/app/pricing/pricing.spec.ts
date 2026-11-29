@@ -31,7 +31,7 @@ describe('Pricing & Subscription Tiers (M6.4 Phase 4)', () => {
       product_name: 'Learnova PRO LEARNER Subscription',
     };
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 201,
       json: async () => ({
@@ -39,9 +39,13 @@ describe('Pricing & Subscription Tiers (M6.4 Phase 4)', () => {
         data: mockCheckoutResponse,
       }),
     });
+    globalThis.fetch = fetchMock;
 
     // Client only specifies tier, provider, success_url, cancel_url (NO client-side prices)
-    const res = await apiClient<any>('monetization/checkout/session', {
+    const res = await apiClient<{
+      success: boolean;
+      data: { amount_cents: number; checkout_url: string };
+    }>('monetization/checkout/session', {
       method: 'POST',
       body: JSON.stringify({
         tier: 'PRO_LEARNER',
@@ -56,8 +60,8 @@ describe('Pricing & Subscription Tiers (M6.4 Phase 4)', () => {
     expect(res.data.checkout_url).toBe('https://checkout.stripe.com/c/pay/cs_stripe_sub_tier_123');
 
     // Verify request body had no price_cents sent from client
-    const requestOptions = (globalThis.fetch as any).mock.calls[0][1];
-    const sentPayload = JSON.parse(requestOptions.body);
+    const requestOptions = fetchMock.mock.calls[0][1] as RequestInit;
+    const sentPayload = JSON.parse(String(requestOptions.body));
     expect(sentPayload.price_cents).toBeUndefined();
     expect(sentPayload.tier).toBe('PRO_LEARNER');
   });

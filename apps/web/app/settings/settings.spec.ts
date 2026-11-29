@@ -43,8 +43,8 @@ describe('Unified Settings Center (Part 17)', () => {
       );
 
     try {
-      const profile = await apiClient<any>('profiles/me');
-      expect((profile as any).data.display_name).toBe('Aarav');
+      const profile = await apiClient<{ data: { display_name: string } }>('profiles/me');
+      expect(profile.data.display_name).toBe('Aarav');
       await expect(
         apiClient('profiles/me', { method: 'PATCH', body: JSON.stringify({ display_name: 'X' }) })
       ).rejects.toThrow(ApiError);

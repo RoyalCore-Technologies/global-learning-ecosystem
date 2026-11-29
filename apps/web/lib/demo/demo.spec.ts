@@ -6,14 +6,7 @@ import {
   resolveDemoRequest,
   DEMO_STORAGE_KEY,
 } from './demo-service';
-import {
-  DEMO_STUDENT,
-  DEMO_COURSES,
-  DEMO_ENROLLMENTS,
-  DEMO_ADAPTIVE_DATA,
-  DEMO_WARD_DETAILS,
-  DEMO_AI_CURATED_TOPICS,
-} from './demo-fixtures';
+import { DEMO_STUDENT } from './demo-fixtures';
 
 describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
   const originalEnv = process.env.NEXT_PUBLIC_DEMO_MODE;
@@ -99,8 +92,15 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
   });
 
   describe('2. Course Catalog & Multilingual Localized Fixtures', () => {
+    interface DemoCourse {
+      id: string;
+      title: string;
+      level: string;
+      modules: Array<{ lessons: unknown[] }>;
+    }
+
     it('resolves exactly three curated science courses in English by default', async () => {
-      const result = await resolveDemoRequest<any>('courses');
+      const result = await resolveDemoRequest<DemoCourse[]>('courses');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(result?.data.length).toBe(3);
@@ -109,7 +109,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('dynamically translates course titles and summaries into Hindi (हिन्दी)', async () => {
-      const result = await resolveDemoRequest<any>('courses?language=hi');
+      const result = await resolveDemoRequest<DemoCourse[]>('courses?language=hi');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(result?.data[0].title).toBe('कृत्रिम बुद्धिमत्ता और तर्कशास्त्र के सिद्धांत');
@@ -117,7 +117,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('dynamically translates course titles and summaries into Telugu (తెలుగు)', async () => {
-      const result = await resolveDemoRequest<any>('courses?language=te');
+      const result = await resolveDemoRequest<DemoCourse[]>('courses?language=te');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(result?.data[0].title).toBe('కృత్రిమ మేధస్సు మరియు తర్కశాస్త్ర పునాదులు');
@@ -125,7 +125,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('resolves full course syllabus with modules and lessons for a specific course', async () => {
-      const result = await resolveDemoRequest<any>(
+      const result = await resolveDemoRequest<DemoCourse>(
         'courses/foundations-of-artificial-intelligence-and-logic'
       );
       expect(result).not.toBeNull();
@@ -136,7 +136,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('filters courses by academic level', async () => {
-      const result = await resolveDemoRequest<any>('courses?level=INTERMEDIATE');
+      const result = await resolveDemoRequest<DemoCourse[]>('courses?level=INTERMEDIATE');
       expect(result).not.toBeNull();
       expect(result?.data.length).toBe(1);
       expect(result?.data[0].level).toBe('INTERMEDIATE');
@@ -145,7 +145,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
 
   describe('3. Student Dashboard Progress & Concept Mastery', () => {
     it('provides active course enrollments with 75% and 33% progress for CircularProgress showcase', async () => {
-      const result = await resolveDemoRequest<any>('me/enrollments?limit=5');
+      const result = await resolveDemoRequest<Array<{ progress_percentage: number; course_id: string }>>('me/enrollments?limit=5');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(result?.data.length).toBe(2);
@@ -160,24 +160,36 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('provides SM-2 adaptive concept mastery records for Aarav Sharma', async () => {
-      const result = await resolveDemoRequest<any>('ai/adaptive/recommendations');
+      interface MasteryRecord {
+        concept_name: string;
+        current_mastery_level: string;
+        stability_score: number;
+      }
+      const result = await resolveDemoRequest<{ learner_id: string; mastery_records: MasteryRecord[] }>('ai/adaptive/recommendations');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(result?.data.learner_id).toBe(DEMO_STUDENT.id);
       expect(result?.data.mastery_records.length).toBe(3);
 
       const raftRecord = result?.data.mastery_records.find(
-        (r: any) => r.concept_name.includes('Raft')
+        (r) => r.concept_name.includes('Raft')
       );
       expect(raftRecord).toBeDefined();
-      expect(raftRecord.current_mastery_level).toBe('MASTERED');
-      expect(raftRecord.stability_score).toBe(92);
+      expect(raftRecord?.current_mastery_level).toBe('MASTERED');
+      expect(raftRecord?.stability_score).toBe(92);
     });
   });
 
   describe('4. Simulated Child Safety & Guardian Supervision', () => {
     it('provides simulated minor ward details with verified parental consent', async () => {
-      const result = await resolveDemoRequest<any>('safety/guardian/wards');
+      interface WardRecord {
+        username: string;
+        age_bracket: string;
+        consent: { status: string };
+        approved_contacts: Array<{ relationship: string }>;
+        is_private: boolean;
+      }
+      const result = await resolveDemoRequest<WardRecord[]>('safety/guardian/wards');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(result?.data.length).toBe(1);
@@ -196,8 +208,27 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
   });
 
   describe('5. Offline Socratic AI Cognitive Scaffolding', () => {
+    interface AiQueryResult {
+      text: string;
+      citations: string[];
+      follow_up_questions: string[];
+      safety_status: string;
+      is_fallback?: boolean;
+    }
+    interface DemoPostItem {
+      title: string;
+      slug: string;
+      author: { display_name: string };
+    }
+    interface DemoCommunityItem {
+      name: string;
+      slug: string;
+      channels: unknown[];
+      rules: unknown[];
+    }
+
     it('generates Rayleigh scattering Socratic explanation with C.V. Raman citations for sky query', async () => {
-      const result = await resolveDemoRequest<any>('ai/query', {
+      const result = await resolveDemoRequest<AiQueryResult>('ai/query', {
         body: JSON.stringify({ query: 'Why does the sky appear blue during the day?' }),
       });
       expect(result).not.toBeNull();
@@ -211,7 +242,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('generates Raft Leader Completeness proof sketch with quorum intersection for consensus query', async () => {
-      const result = await resolveDemoRequest<any>('ai/query', {
+      const result = await resolveDemoRequest<AiQueryResult>('ai/query', {
         body: JSON.stringify({ query: 'Explain Raft leader completeness and invariants.' }),
       });
       expect(result).not.toBeNull();
@@ -224,7 +255,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('generates Photosynthesis and ATP photophosphorylation breakdown', async () => {
-      const result = await resolveDemoRequest<any>('ai/query', {
+      const result = await resolveDemoRequest<AiQueryResult>('ai/query', {
         body: JSON.stringify({ query: 'How does photosynthesis generate ATP in chloroplasts?' }),
       });
       expect(result).not.toBeNull();
@@ -235,7 +266,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('provides dynamic Socratic guidance for arbitrary scientific queries without external APIs', async () => {
-      const result = await resolveDemoRequest<any>('ai/query', {
+      const result = await resolveDemoRequest<AiQueryResult>('ai/query', {
         body: JSON.stringify({ query: 'Explain gravitational waves from black hole mergers.' }),
       });
       expect(result).not.toBeNull();
@@ -247,7 +278,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
 
 
     it('resolves active demo student profile via profiles/me', async () => {
-      const result = await resolveDemoRequest<any>('profiles/me');
+      const result = await resolveDemoRequest<{ username: string; role: string; display_name: string }>('profiles/me');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(result?.data.username).toBe(DEMO_STUDENT.username);
@@ -256,18 +287,18 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('resolves knowledge-first social posts with academic citations and filtering', async () => {
-      const result = await resolveDemoRequest<any>('posts?feed=recent&limit=25');
+      const result = await resolveDemoRequest<DemoPostItem[]>('posts?feed=recent&limit=25');
       expect(result).not.toBeNull();
       expect(result?.success).toBe(true);
       expect(Array.isArray(result?.data)).toBe(true);
       expect(result?.data.length).toBeGreaterThan(0);
       const firstPost = result?.data[0];
-      expect(firstPost.title).toBeDefined();
-      expect(firstPost.author.display_name).toBeDefined();
+      expect(firstPost?.title).toBeDefined();
+      expect(firstPost?.author.display_name).toBeDefined();
     });
 
     it('creates new post in demo mode and prepends it to the in-memory feed', async () => {
-      const createResult = await resolveDemoRequest<any>('posts', {
+      const createResult = await resolveDemoRequest<DemoPostItem>('posts', {
         method: 'POST',
         body: JSON.stringify({
           title: 'Quantum Decoherence in Ion Traps',
@@ -282,12 +313,12 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
       expect(createResult?.data.slug).toContain('quantum-decoherence');
 
       // Verify it appears in feed
-      const feedResult = await resolveDemoRequest<any>('posts?feed=recent');
+      const feedResult = await resolveDemoRequest<DemoPostItem[]>('posts?feed=recent');
       expect(feedResult?.data[0].title).toBe('Quantum Decoherence in Ion Traps');
     });
 
     it('handles upvoting a post in demo mode', async () => {
-      const upvoteResult = await resolveDemoRequest<any>('posts/post-bft-consensus/upvote', {
+      const upvoteResult = await resolveDemoRequest<{ status: string }>('posts/post-bft-consensus/upvote', {
         method: 'POST',
       });
       expect(upvoteResult).not.toBeNull();
@@ -296,13 +327,13 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('resolves academic communities and guild detail with channels and rules', async () => {
-      const commList = await resolveDemoRequest<any>('communities');
+      const commList = await resolveDemoRequest<DemoCommunityItem[]>('communities');
       expect(commList).not.toBeNull();
       expect(commList?.success).toBe(true);
       expect(Array.isArray(commList?.data)).toBe(true);
       expect(commList?.data.length).toBeGreaterThanOrEqual(3);
 
-      const dsGuild = await resolveDemoRequest<any>('communities/distributed-systems');
+      const dsGuild = await resolveDemoRequest<DemoCommunityItem>('communities/distributed-systems');
       expect(dsGuild).not.toBeNull();
       expect(dsGuild?.success).toBe(true);
       expect(dsGuild?.data.name).toContain('Distributed Systems');
@@ -311,7 +342,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('creates a new community via the creation wizard in demo mode', async () => {
-      const newComm = await resolveDemoRequest<any>('communities', {
+      const newComm = await resolveDemoRequest<DemoCommunityItem>('communities', {
         method: 'POST',
         body: JSON.stringify({
           name: 'Neuroscience & Brain-Computer Interfaces',
@@ -328,7 +359,7 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('resolves community members roster', async () => {
-      const membersResult = await resolveDemoRequest<any>('communities/comm-distributed-systems/members');
+      const membersResult = await resolveDemoRequest<unknown[]>('communities/comm-distributed-systems/members');
       expect(membersResult).not.toBeNull();
       expect(membersResult?.success).toBe(true);
       expect(Array.isArray(membersResult?.data)).toBe(true);
@@ -336,8 +367,8 @@ describe('RSBVP Exhibition Demo Mode: Isolation & Data Fidelity Tests', () => {
     });
 
     it('passes unhandled endpoints through as null to preserve production API paths', async () => {
-      const result = await resolveDemoRequest<any>('unknown/production/route');
+      const result = await resolveDemoRequest<unknown>('unknown/production/route');
       expect(result).toBeNull();
     });
   });
-});
+});

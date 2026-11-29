@@ -164,8 +164,8 @@ export default function PricingPage() {
       } else {
         setCheckoutError('Failed to initialize subscription checkout. Please try again.');
       }
-    } catch (err: any) {
-      setCheckoutError(err.message || 'Payment service unreachable. Please retry shortly.');
+    } catch (err: unknown) {
+      setCheckoutError((err instanceof Error ? err.message : null) || 'Payment service unreachable. Please retry shortly.');
     } finally {
       setIsCreatingCheckout(false);
     }

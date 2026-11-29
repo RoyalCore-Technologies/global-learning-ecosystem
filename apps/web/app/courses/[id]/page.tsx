@@ -226,11 +226,11 @@ export default function CourseLectureInterfacePage({
     try {
       const res = await apiClient<CourseEnrollment>(`courses/${course.id}/enroll`, {
         method: 'POST',
-      });
+      }) as Awaited<ReturnType<typeof apiClient<CourseEnrollment>>> & { message?: string };
 
       if (res.success && res.data) {
         setEnrollment(res.data);
-        setEnrollmentMessage((res as any).message || 'Successfully enrolled in course!');
+        setEnrollmentMessage(res.message || 'Successfully enrolled in course!');
         // Refresh course to get unredacted lesson content
         await fetchCourseData();
       }
@@ -346,12 +346,14 @@ export default function CourseLectureInterfacePage({
     setIsTogglingProgress(true);
 
     try {
-      const res = await apiClient<any>(`lessons/${lessonId}/progress`, {
+      const res = await apiClient<unknown>(`lessons/${lessonId}/progress`, {
         method: 'POST',
         body: JSON.stringify({ is_completed: newStatus }),
-      });
+      }) as Awaited<ReturnType<typeof apiClient<unknown>>> & {
+        enrollment?: { progress_percentage: number; completed_at: string | null };
+      };
 
-      const enrollmentRes = (res as any).enrollment;
+      const enrollmentRes = res.enrollment;
       if (res.success && enrollmentRes) {
         setEnrollment((prev) =>
           prev
@@ -594,8 +596,8 @@ export default function CourseLectureInterfacePage({
         },
         controller.signal
       );
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
+    } catch (err: unknown) {
+      if (typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError') {
         setCompanionMessages((prev) =>
           prev.map((m) =>
             m.id === streamMsgId
@@ -605,7 +607,7 @@ export default function CourseLectureInterfacePage({
         );
       } else {
         setCompanionMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
-        setCompanionError(err.message || 'Error communicating with AI Companion service.');
+        setCompanionError((err instanceof Error ? err.message : null) || 'Error communicating with AI Companion service.');
       }
     } finally {
       companionAbortRef.current = null;
@@ -644,8 +646,8 @@ export default function CourseLectureInterfacePage({
       } else {
         setCompanionError('Could not generate assessment quiz for this lesson.');
       }
-    } catch (err: any) {
-      setCompanionError(err.message || 'Failed to generate assessment.');
+    } catch (err: unknown) {
+      setCompanionError((err instanceof Error ? err.message : null) || 'Failed to generate assessment.');
     } finally {
       setIsGeneratingAssessment(false);
     }
@@ -673,8 +675,8 @@ export default function CourseLectureInterfacePage({
         setAssessmentResult(res.data);
         fetchAdaptiveRecommendations();
       }
-    } catch (err: any) {
-      setCompanionError(err.message || 'Failed to grade assessment.');
+    } catch (err: unknown) {
+      setCompanionError((err instanceof Error ? err.message : null) || 'Failed to grade assessment.');
     } finally {
       setIsSubmittingAssessment(false);
     }

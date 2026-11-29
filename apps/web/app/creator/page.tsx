@@ -166,12 +166,12 @@ export default function CreatorPage() {
       fetchMyChannel();
 
       // Fetch creator earnings if user has creator credentials
-      const isCreatorOrAdmin = [
+      const isCreatorOrAdmin = ([
         UserRole.EDUCATOR,
         UserRole.CREATOR,
         UserRole.RESEARCHER,
         UserRole.ADMIN,
-      ].includes(currentUser.role as any);
+      ] as string[]).includes(currentUser.role);
 
       if (isCreatorOrAdmin) {
         fetchEarnings();
@@ -515,8 +515,8 @@ export default function CreatorPage() {
 
   const isInstructorRole =
     currentUser?.role &&
-    [UserRole.EDUCATOR, UserRole.CREATOR, UserRole.RESEARCHER, UserRole.ADMIN].includes(
-      currentUser.role as any
+    ([UserRole.EDUCATOR, UserRole.CREATOR, UserRole.RESEARCHER, UserRole.ADMIN] as string[]).includes(
+      currentUser.role
     );
 
   return (

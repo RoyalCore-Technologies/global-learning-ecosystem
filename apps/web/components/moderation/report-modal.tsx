@@ -70,9 +70,9 @@ export function ReportModal({
       if (onSuccess) {
         onSuccess();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setErrorMessage(
-        err.message || 'Failed to submit safety report. You may already have a pending report for this item.'
+        (err instanceof Error ? err.message : null) || 'Failed to submit safety report. You may already have a pending report for this item.'
       );
     } finally {
       setSubmitting(false);
@@ -187,7 +187,7 @@ export function ReportModal({
             <select
               id="report-severity"
               value={severity}
-              onChange={(e: any) => setSeverity(e.target.value)}
+              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSeverity(e.target.value as typeof severity)}
               className="w-full h-9 px-3 rounded-md border border-surface-border bg-surface-elevated text-xs text-slate-200"
               aria-label="Report severity"
             >

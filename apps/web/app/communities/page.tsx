@@ -111,10 +111,10 @@ export default function CommunitiesPage() {
     }
 
     try {
-      const res = await apiClient<Community[]>(`communities?${params.toString()}`);
+      const res = await apiClient<Community[]>(`communities?${params.toString()}`) as Awaited<ReturnType<typeof apiClient<Community[]>>> & { total?: number };
       if (res.success && Array.isArray(res.data)) {
         setCommunities(res.data);
-        setTotal((res as any).total ?? res.data.length);
+        setTotal(res.total ?? res.data.length);
       } else {
         setCommunities([]);
         setTotal(0);
@@ -140,10 +140,10 @@ export default function CommunitiesPage() {
     }
 
     try {
-      const res = await apiClient<CreatorChannel[]>(`channels?${params.toString()}`);
+      const res = await apiClient<CreatorChannel[]>(`channels?${params.toString()}`) as Awaited<ReturnType<typeof apiClient<CreatorChannel[]>>> & { total?: number };
       if (res.success && Array.isArray(res.data)) {
         setChannels(res.data);
-        setTotal((res as any).total ?? res.data.length);
+        setTotal(res.total ?? res.data.length);
       } else {
         setChannels([]);
         setTotal(0);

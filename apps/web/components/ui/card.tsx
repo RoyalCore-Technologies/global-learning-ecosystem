@@ -33,7 +33,7 @@ export function Card({
     ? (e: React.KeyboardEvent<HTMLDivElement>) => {
         if ((e.key === 'Enter' || e.key === ' ') && props.onClick) {
           e.preventDefault();
-          props.onClick(e as any);
+          props.onClick(e as unknown as React.MouseEvent<HTMLDivElement>);
         }
         if (onKeyDown) {
           onKeyDown(e);

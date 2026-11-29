@@ -26,9 +26,9 @@ export default function BookmarksPage() {
   const fetchBookmarks = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient<{ data: Bookmark[] }>('bookmarks?limit=50');
+      const res = await apiClient<{ data?: Bookmark[] } | Bookmark[]>('bookmarks?limit=50');
       if (res.data) {
-        const bms = (res.data as any).data || res.data;
+        const bms = !Array.isArray(res.data) && 'data' in res.data ? res.data.data : res.data;
         if (Array.isArray(bms)) {
           setBookmarks(bms);
         }

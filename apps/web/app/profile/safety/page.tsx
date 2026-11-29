@@ -55,8 +55,8 @@ export default function SafetySettingsPage() {
       if (requestsRes.data) {
         setPrivacyRequests(requestsRes.data);
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to retrieve safety settings.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to retrieve safety settings.');
     } finally {
       setLoading(false);
     }
@@ -85,8 +85,8 @@ export default function SafetySettingsPage() {
         setSettings(res.data);
         setSuccessMessage('Age declared successfully. Protective privacy settings have been applied.');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to update age declaration.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to update age declaration.');
     } finally {
       setActionLoading(false);
     }
@@ -116,8 +116,8 @@ export default function SafetySettingsPage() {
           `Parental consent invitation dispatched out-of-band to ${res.data.guardian_email}. Your guardian must follow the instructions in their email.`
         );
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to request guardian consent.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to request guardian consent.');
     } finally {
       setActionLoading(false);
     }
@@ -140,8 +140,8 @@ export default function SafetySettingsPage() {
         );
         await fetchSafetyData();
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to submit privacy request.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to submit privacy request.');
     } finally {
       setActionLoading(false);
     }
@@ -156,8 +156,8 @@ export default function SafetySettingsPage() {
       });
       setSuccessMessage('Privacy request cancelled successfully. Account deletion has been aborted.');
       await fetchSafetyData();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to cancel privacy request.');
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to cancel privacy request.');
     } finally {
       setActionLoading(false);
     }

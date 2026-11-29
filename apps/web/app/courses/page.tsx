@@ -77,10 +77,10 @@ export default function CoursesPage() {
     }
 
     try {
-      const res = await apiClient<Course[]>(`courses?${params.toString()}`);
+      const res = await apiClient<Course[]>(`courses?${params.toString()}`) as Awaited<ReturnType<typeof apiClient<Course[]>>> & { total?: number };
       if (res.success && Array.isArray(res.data)) {
         setCourses(res.data);
-        setTotal((res as any).total ?? res.data.length);
+        setTotal(res.total ?? res.data.length);
       } else {
         setCourses([]);
         setTotal(0);
@@ -97,9 +97,9 @@ export default function CoursesPage() {
   useEffect(() => {
     async function checkMyEnrollments() {
       try {
-        const res = await apiClient<any>('me/enrollments?limit=1', { skipAuth: false });
+        const res = await apiClient<unknown[]>('me/enrollments?limit=1', { skipAuth: false }) as Awaited<ReturnType<typeof apiClient<unknown[]>>> & { total?: number };
         if (res.success) {
-          setMyEnrollmentCount((res as any).total ?? (res.data?.length || 0));
+          setMyEnrollmentCount(res.total ?? (res.data?.length || 0));
         }
       } catch {
         // User not logged in or endpoint unauthenticated

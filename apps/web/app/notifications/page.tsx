@@ -81,12 +81,14 @@ export default function NotificationsPage() {
   const fetchNotifications = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient<{ data: Notification[]; unreadCount: number }>('notifications?limit=50');
+      const res = await apiClient<{ data?: Notification[]; unreadCount?: number } | Notification[]>('notifications?limit=50');
       if (res.data) {
-        const notifs = (res.data as any).data || res.data;
+        const payload = res.data;
+        const notifs = !Array.isArray(payload) && 'data' in payload ? payload.data : payload;
         if (Array.isArray(notifs) && notifs.length > 0) {
           setNotifications(notifs);
-          setUnreadCount((res.data as any).unreadCount ?? notifs.filter((n: any) => !n.is_read).length);
+          const unread = !Array.isArray(payload) && 'unreadCount' in payload ? payload.unreadCount : undefined;
+          setUnreadCount(unread ?? notifs.filter((n) => !n.is_read).length);
           return;
         }
       }

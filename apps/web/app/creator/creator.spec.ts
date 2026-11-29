@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Course, CourseModule, Lesson } from '@platform/types';
 import { UserRole } from '@platform/types';
-import { apiClient, ApiError } from '../../lib/api-client.js';
+import { apiClient } from '../../lib/api-client.js';
 
 describe('Learnova Creator Studio & Course Authoring Integration (M3.5)', () => {
   beforeEach(() => {
@@ -337,7 +337,11 @@ describe('Learnova Creator Studio & Course Authoring Integration (M3.5)', () => 
         }),
       });
 
-      const res = await apiClient<any>('monetization/creator/earnings');
+      const res = await apiClient<{
+        total_net_cents: number;
+        total_platform_fee_cents: number;
+        payout_records: Array<{ status: string }>;
+      }>('monetization/creator/earnings');
       expect(res.success).toBe(true);
       expect(res.data.total_net_cents).toBe(8500);
       expect(res.data.total_platform_fee_cents).toBe(1500);

@@ -88,8 +88,8 @@ export default function RegisterPage() {
       } else {
         router.push('/dashboard');
       }
-    } catch (err: any) {
-      setError(err?.message || 'Failed to complete registration due to a network error.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to complete registration due to a network error.');
       setIsLoading(false);
     }
   };

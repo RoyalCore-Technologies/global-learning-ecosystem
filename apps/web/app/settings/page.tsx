@@ -65,7 +65,7 @@ export default function SettingsCenterPage() {
         return;
       }
       try {
-        const res = await apiClient<any>('profiles/me');
+        const res = await apiClient<{ display_name?: string; bio?: string; is_private?: boolean }>('profiles/me');
         const profile = res?.data;
         if (active && profile) {
           if (profile.display_name) setDisplayName(profile.display_name);

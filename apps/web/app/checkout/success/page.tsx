@@ -37,8 +37,8 @@ function CheckoutSuccessContent() {
       if (res.success && res.data) {
         setEntitlement(res.data);
       }
-    } catch (err: any) {
-      setSyncError(err.message || 'Verification signal pending. Provider webhook synchronization may take up to a minute.');
+    } catch (err: unknown) {
+      setSyncError((err instanceof Error ? err.message : null) || 'Verification signal pending. Provider webhook synchronization may take up to a minute.');
     } finally {
       setIsVerifying(false);
     }

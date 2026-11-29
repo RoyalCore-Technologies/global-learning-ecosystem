@@ -3,7 +3,6 @@ import {
   SUPPORTED_LANGUAGES,
   SUPPORTED_LANGUAGE_CODES,
   DEFAULT_LANGUAGE,
-  isSupportedLanguage,
   normalizeLanguageCode,
   getLanguageOption,
   getTextDirection,
@@ -12,7 +11,6 @@ import {
 import {
   TRANSLATIONS,
   translateKey,
-  formatCurrency,
   formatNumber,
   formatDate,
   formatTime,
@@ -65,7 +63,7 @@ describe('Milestone P4.D: Final Multilingual & Regional Verification Suite', () 
       expect(missingKey).toBe('nonexistent.section.key');
 
       // Unknown language falls back to English dictionary
-      const fallbackLang = translateKey('xx' as any, 'common.save');
+      const fallbackLang = translateKey('xx' as unknown as Parameters<typeof translateKey>[0], 'common.save');
       expect(fallbackLang).toBe(TRANSLATIONS.en.common.save);
     });
 

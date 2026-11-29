@@ -154,7 +154,7 @@ export function FounderMasterView({ founder }: FounderMasterViewProps) {
             <Quote className="w-6 h-6 text-brand-indigo-400 shrink-0 mt-0.5 opacity-70" />
             <div>
               <p className="text-base sm:text-lg italic text-slate-200 font-serif leading-relaxed">
-                "{founder.vision_statement || 'Where Knowledge Connects — Democratizing rigorous STEM education worldwide through multilingual accessibility, cognitive scaffolding, and offline-first resilience.'}"
+                &ldquo;{founder.vision_statement || 'Where Knowledge Connects — Democratizing rigorous STEM education worldwide through multilingual accessibility, cognitive scaffolding, and offline-first resilience.'}&rdquo;
               </p>
               <p className="text-xs text-brand-indigo-300 mt-2 font-mono uppercase tracking-wider">
                 &mdash; Founder Vision & Architecture Thesis

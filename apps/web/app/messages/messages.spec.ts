@@ -72,17 +72,17 @@ describe('Academic Messaging & Group Study Rooms (Part 12)', () => {
       );
 
     try {
-      const convs = await apiClient<any>('messages/conversations?limit=20');
-      expect((convs as any).data).toHaveLength(1);
+      const convs = await apiClient<{ data: unknown[] }>('messages/conversations?limit=20');
+      expect(convs.data).toHaveLength(1);
 
-      const msgs = await apiClient<any>('messages/conversations/conv-live-1?limit=50');
-      expect((msgs as any).data).toHaveLength(1);
+      const msgs = await apiClient<{ data: unknown[] }>('messages/conversations/conv-live-1?limit=50');
+      expect(msgs.data).toHaveLength(1);
 
-      const sent = await apiClient<any>('messages/conversations/conv-live-1', {
+      const sent = await apiClient<{ data: { id: string } }>('messages/conversations/conv-live-1', {
         method: 'POST',
         body: JSON.stringify({ content: 'Reply' }),
       });
-      expect((sent as any).data.id).toBe('msg-2');
+      expect(sent.data.id).toBe('msg-2');
 
       await expect(
         apiClient('messages/conversations/conv-live-1', {

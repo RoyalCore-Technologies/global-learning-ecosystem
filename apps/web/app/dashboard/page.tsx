@@ -62,9 +62,9 @@ export default function DashboardPage() {
       } else {
         setEnrollments([]);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setEnrollments([]);
-      setEnrollmentError(err?.message || 'Failed to fetch course enrollments.');
+      setEnrollmentError((err instanceof Error ? err.message : null) || 'Failed to fetch course enrollments.');
     } finally {
       setIsLoadingEnrollments(false);
     }
@@ -256,7 +256,7 @@ export default function DashboardPage() {
         <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-brand-indigo-950/80 via-surface-card to-surface-card border border-brand-indigo-500/30 shadow-xl">
           <div className="relative z-10 max-w-2xl space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge roleType={userRole as any} isVerified={userRole !== 'STUDENT'} />
+              <Badge roleType={userRole as React.ComponentProps<typeof Badge>['roleType']} isVerified={userRole !== 'STUDENT'} />
               <Badge variant="secondary" className="text-slate-300">
                 {primaryCourse ? `Track: ${primaryCourse.title}` : 'Active Track: Computer Science & Systems'}
               </Badge>

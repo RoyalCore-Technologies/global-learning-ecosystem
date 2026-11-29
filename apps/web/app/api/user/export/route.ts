@@ -242,7 +242,8 @@ async function handleExport(req: NextRequest) {
       completed_at: e.completed_at || null,
       certificate_issued: e.progress_percentage >= 100,
     }));
-    masteryData = (DEMO_ADAPTIVE_DATA.knowledge_gaps || []).map((c: any) => ({
+    masteryData = (DEMO_ADAPTIVE_DATA.knowledge_gaps || []).map(
+      (c: { id: string; concept_tag?: string; mastery_score?: number; last_evaluated_at?: string }) => ({
       concept_id: c.id,
       concept_name: c.concept_tag || 'Core Concept',
       mastery_level: (c.mastery_score || 85) / 100,
@@ -303,7 +304,16 @@ async function handleExport(req: NextRequest) {
       );
     }
 
-    const prof = profileRes.data as any;
+    const prof = (profileRes.data ?? null) as {
+      username?: string;
+      display_name?: string;
+      headline?: string;
+      bio?: string;
+      role?: string;
+      skills?: unknown;
+      preferred_language?: string;
+      created_at?: string;
+    } | null;
     profileData = {
       id: userId,
       username: prof?.username || 'scholar',
@@ -317,7 +327,14 @@ async function handleExport(req: NextRequest) {
       created_at: prof?.created_at || new Date().toISOString(),
     };
 
-    enrollmentsData = (enrollRes.data || []).map((e: any) => ({
+    enrollmentsData = (
+      (enrollRes.data || []) as Array<{
+        course_id: string;
+        enrolled_at: string;
+        progress_percentage?: number | null;
+        completed_at?: string | null;
+      }>
+    ).map((e) => ({
       course_id: e.course_id,
       enrolled_at: e.enrolled_at,
       progress_percent: Number(e.progress_percentage ?? 0),
@@ -327,7 +344,17 @@ async function handleExport(req: NextRequest) {
 
     masteryData = [];
 
-    authoredPostsData = (postsRes.data || []).map((p: any) => ({
+    authoredPostsData = (
+      (postsRes.data || []) as Array<{
+        id: string;
+        title: string;
+        slug: string;
+        type: string;
+        published_at?: string | null;
+        upvote_count?: number | null;
+        comment_count?: number | null;
+      }>
+    ).map((p) => ({
       id: p.id,
       title: p.title,
       slug: p.slug,
@@ -337,7 +364,13 @@ async function handleExport(req: NextRequest) {
       comment_count: Number(p.comment_count ?? 0),
     }));
 
-    membershipsData = (commRes.data || []).map((m: any) => ({
+    membershipsData = (
+      (commRes.data || []) as Array<{
+        community_id: string;
+        role?: string | null;
+        joined_at?: string | null;
+      }>
+    ).map((m) => ({
       community_id: m.community_id,
       community_name: m.community_id,
       role: m.role || 'MEMBER',

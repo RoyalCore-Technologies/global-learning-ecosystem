@@ -80,8 +80,8 @@ export function ProfileView({ username }: ProfileViewProps) {
       } else {
         setError('Scholar profile not found.');
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to load scholar profile.');
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : null) || 'Failed to load scholar profile.');
     } finally {
       setLoading(false);
     }
@@ -96,32 +96,32 @@ export function ProfileView({ username }: ProfileViewProps) {
     if (!profile?.id) return;
     if (activeTab === 'posts') {
       setPostsLoading(true);
-      apiClient<{ data: Post[] }>(`posts?author_id=${profile.id}&limit=20`)
+      apiClient<{ data?: Post[] } | Post[]>(`posts?author_id=${profile.id}&limit=20`)
         .then((res) => {
-          if (res.data && Array.isArray((res.data as any).data)) {
-            setPosts((res.data as any).data);
+          if (res.data && !Array.isArray(res.data) && Array.isArray(res.data.data)) {
+            setPosts(res.data.data);
           } else if (Array.isArray(res.data)) {
-            setPosts(res.data as any);
+            setPosts(res.data);
           }
         })
         .catch(() => setPosts([]))
         .finally(() => setPostsLoading(false));
     } else if (activeTab === 'followers') {
       setNetworkLoading(true);
-      apiClient<{ data: Profile[] }>(`profiles/${profile.id}/followers`)
+      apiClient<{ data?: Profile[] } | Profile[]>(`profiles/${profile.id}/followers`)
         .then((res) => {
-          if (res.data && Array.isArray((res.data as any).data)) {
-            setFollowers((res.data as any).data);
+          if (res.data && !Array.isArray(res.data) && Array.isArray(res.data.data)) {
+            setFollowers(res.data.data);
           }
         })
         .catch(() => setFollowers([]))
         .finally(() => setNetworkLoading(false));
     } else if (activeTab === 'following') {
       setNetworkLoading(true);
-      apiClient<{ data: Profile[] }>(`profiles/${profile.id}/following`)
+      apiClient<{ data?: Profile[] } | Profile[]>(`profiles/${profile.id}/following`)
         .then((res) => {
-          if (res.data && Array.isArray((res.data as any).data)) {
-            setFollowing((res.data as any).data);
+          if (res.data && !Array.isArray(res.data) && Array.isArray(res.data.data)) {
+            setFollowing(res.data.data);
           }
         })
         .catch(() => setFollowing([]))
@@ -129,22 +129,22 @@ export function ProfileView({ username }: ProfileViewProps) {
     } else if (activeTab === 'courses') {
       setCreatorContentLoading(true);
       Promise.all([
-        apiClient<Course[]>(`courses?instructor_id=${profile.id}&limit=20`),
-        apiClient<{ data: CreatorChannel[] }>(`channels?owner_id=${profile.id}&limit=10`),
+        apiClient<{ data?: Course[] } | Course[]>(`courses?instructor_id=${profile.id}&limit=20`),
+        apiClient<{ data?: CreatorChannel[] } | CreatorChannel[]>(`channels?owner_id=${profile.id}&limit=10`),
       ])
         .then(([coursesRes, channelsRes]) => {
           if (coursesRes.data && Array.isArray(coursesRes.data)) {
             setCourses(coursesRes.data);
-          } else if (coursesRes.data && Array.isArray((coursesRes.data as any).data)) {
-            setCourses((coursesRes.data as any).data);
+          } else if (coursesRes.data && !Array.isArray(coursesRes.data) && Array.isArray(coursesRes.data.data)) {
+            setCourses(coursesRes.data.data);
           } else {
             setCourses([]);
           }
 
-          if (channelsRes.data && Array.isArray((channelsRes.data as any).data)) {
-            setChannels((channelsRes.data as any).data);
+          if (channelsRes.data && !Array.isArray(channelsRes.data) && Array.isArray(channelsRes.data.data)) {
+            setChannels(channelsRes.data.data);
           } else if (channelsRes.data && Array.isArray(channelsRes.data)) {
-            setChannels(channelsRes.data as any);
+            setChannels(channelsRes.data);
           } else {
             setChannels([]);
           }
@@ -418,7 +418,7 @@ export function ProfileView({ username }: ProfileViewProps) {
               { id: 'following', label: 'Following', count: profile.following_count },
             ]}
             activeTab={activeTab}
-            onChange={(tabId) => setActiveTab(tabId as any)}
+            onChange={(tabId) => setActiveTab(tabId as typeof activeTab)}
           />
 
           {/* TAB 0: Founder Master Profile Section */}

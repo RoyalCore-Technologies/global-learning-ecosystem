@@ -15,9 +15,6 @@ import type {
   ApiResponse,
   Course,
   AiQueryResponseDto,
-  Post,
-  Community,
-  CommunityMember,
 } from '@platform/types';
 
 export const DEMO_STORAGE_KEY = 'learnova_demo_active';
@@ -208,8 +205,8 @@ Rather than providing a direct solution, let us break down this phenomenon into 
  */
 
 // In-memory reactive state for demo session interactions
-let inMemoryPosts: any[] = [...DEMO_POSTS];
-let inMemoryCommunities: any[] = [...DEMO_COMMUNITIES];
+let inMemoryPosts = [...DEMO_POSTS];
+let inMemoryCommunities = [...DEMO_COMMUNITIES];
 
 /**
  * Resets in-memory demo state back to base fixtures.
@@ -245,22 +242,24 @@ export async function resolveDemoRequest<T = unknown>(
   if (cleanEndpoint.startsWith('posts')) {
     // Handle POST /posts (Post Creation)
     if (options.method === 'POST' && (!cleanEndpoint.includes('/') || cleanEndpoint === 'posts')) {
-      let bodyData: any = {};
+      let bodyData: Record<string, unknown> = {};
       try {
         if (typeof options.body === 'string') {
-          bodyData = JSON.parse(options.body);
+          bodyData = JSON.parse(options.body) as Record<string, unknown>;
         }
       } catch {
         bodyData = {};
       }
-      const newPost: any = {
+      const titleStr = typeof bodyData.title === 'string' ? bodyData.title : 'Untitled Academic Inquiry';
+      const contentStr = typeof bodyData.content === 'string' ? bodyData.content : '';
+      const newPost: (typeof DEMO_POSTS)[number] = {
         id: `post-demo-${Date.now()}`,
         author_id: DEMO_STUDENT.id,
-        title: bodyData.title || 'Untitled Academic Inquiry',
-        slug: (bodyData.title || 'untitled-inquiry').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''),
-        summary: bodyData.summary || bodyData.content?.slice(0, 140) || '',
-        content: bodyData.content || '',
-        type: bodyData.type || 'ARTICLE',
+        title: titleStr,
+        slug: (titleStr || 'untitled-inquiry').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''),
+        summary: (typeof bodyData.summary === 'string' ? bodyData.summary : '') || contentStr.slice(0, 140),
+        content: contentStr,
+        type: (typeof bodyData.type === 'string' ? bodyData.type : 'ARTICLE') as (typeof DEMO_POSTS)[number]['type'],
         status: 'PUBLISHED',
         view_count: 1,
         upvote_count: 1,
@@ -269,7 +268,7 @@ export async function resolveDemoRequest<T = unknown>(
         published_at: new Date().toISOString(),
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-        tags: bodyData.category ? [bodyData.category] : ['systems', 'research'],
+        tags: typeof bodyData.category === 'string' ? [bodyData.category] : ['systems', 'research'],
         user_interactions: { has_upvoted: true, has_endorsed: false, has_bookmarked: false },
         author: {
           id: DEMO_STUDENT.id,
@@ -294,7 +293,9 @@ export async function resolveDemoRequest<T = unknown>(
       const match = inMemoryPosts.find((p) => p.id === postId || p.slug === postId);
       if (match) {
         match.upvote_count = (match.upvote_count || 0) + 1;
-        if (!match.user_interactions) match.user_interactions = {};
+        if (!match.user_interactions) {
+          match.user_interactions = { has_upvoted: false, has_endorsed: false, has_bookmarked: false };
+        }
         match.user_interactions.has_upvoted = true;
       }
       return {
@@ -308,7 +309,9 @@ export async function resolveDemoRequest<T = unknown>(
       const postId = cleanEndpoint.split('/')[1];
       const match = inMemoryPosts.find((p) => p.id === postId || p.slug === postId);
       if (match) {
-        if (!match.user_interactions) match.user_interactions = {};
+        if (!match.user_interactions) {
+          match.user_interactions = { has_upvoted: false, has_endorsed: false, has_bookmarked: false };
+        }
         match.user_interactions.has_bookmarked = !match.user_interactions.has_bookmarked;
       }
       return {
@@ -388,29 +391,36 @@ export async function resolveDemoRequest<T = unknown>(
   if (cleanEndpoint.startsWith('communities')) {
     // Handle POST /communities (Wizard Creation)
     if (options.method === 'POST' && (!cleanEndpoint.includes('/') || cleanEndpoint === 'communities')) {
-      let bodyData: any = {};
+      let bodyData: Record<string, unknown> = {};
       try {
         if (typeof options.body === 'string') {
-          bodyData = JSON.parse(options.body);
+          bodyData = JSON.parse(options.body) as Record<string, unknown>;
         }
       } catch {
         bodyData = {};
       }
-      const slug = bodyData.slug || (bodyData.name || 'new-guild').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const newCommunity: any = {
+      const nameStr = typeof bodyData.name === 'string' ? bodyData.name : 'Academic Research Guild';
+      const slug = (typeof bodyData.slug === 'string' ? bodyData.slug : '') || (nameStr || 'new-guild').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const rulesList = Array.isArray(bodyData.rules)
+        ? (bodyData.rules as string[])
+        : ['Maintain academic honesty.', 'Respectful scholarly inquiry.'];
+      const channelsList = Array.isArray(bodyData.channels)
+        ? (bodyData.channels as string[])
+        : ['#announcements', '#general-discussion'];
+      const newCommunity: (typeof DEMO_COMMUNITIES)[number] = {
         id: `comm-demo-${Date.now()}`,
         creator_id: DEMO_STUDENT.id,
-        name: bodyData.name || 'Academic Research Guild',
+        name: nameStr,
         slug,
-        description: bodyData.description || 'A collaborative student and educator research circle.',
+        description: typeof bodyData.description === 'string' ? bodyData.description : 'A collaborative student and educator research circle.',
         avatar_url: null,
         banner_url: null,
         is_private: bodyData.visibility === 'PRIVATE',
         member_count: 1,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-        rules: bodyData.rules || ['Maintain academic honesty.', 'Respectful scholarly inquiry.'],
-        channels: (bodyData.channels || ['#announcements', '#general-discussion']).map((ch: string, idx: number) => ({
+        rules: rulesList,
+        channels: channelsList.map((ch, idx) => ({
           id: `chan-demo-${Date.now()}-${idx}`,
           community_id: `comm-demo-${Date.now()}`,
           name: ch.replace(/^#/, ''),

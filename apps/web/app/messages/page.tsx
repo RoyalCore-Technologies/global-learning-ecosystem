@@ -176,22 +176,35 @@ export default function MessagesPage() {
       }
 
       try {
+        interface RawConversation {
+          id?: string;
+          conversation_id?: string;
+          title?: string;
+          type?: string;
+          updated_at?: string;
+          conversation?: {
+            id?: string;
+            title?: string;
+            type?: string;
+            updated_at?: string;
+          };
+        }
         const [convResult, profileResult] = await Promise.allSettled([
-          apiClient<any>('messages/conversations?limit=20'),
-          apiClient<any>('profiles/me'),
+          apiClient<RawConversation[]>('messages/conversations?limit=20'),
+          apiClient<{ id?: string }>('profiles/me'),
         ]);
         if (profileResult.status === 'fulfilled' && active) {
-          const profileData = (profileResult.value as any).data || profileResult.value;
+          const profileData = profileResult.value.data;
           if (profileData?.id) setCurrentUserId(profileData.id);
         }
         if (convResult.status === 'rejected') {
           throw convResult.reason;
         }
         const res = convResult.value;
-        const items = Array.isArray((res as any).data) ? (res as any).data : [];
-        const mapped: Conversation[] = items.map((row: any) => {
+        const items = Array.isArray(res.data) ? res.data : [];
+        const mapped: Conversation[] = items.map((row) => {
           const conv = row.conversation || row;
-          const convId = conv.id || row.conversation_id;
+          const convId = conv.id || row.conversation_id || '';
           const title = conv.title || (conv.type === 'GROUP' ? 'Study Group' : 'Direct Message');
           return {
             id: convId,
@@ -235,9 +248,15 @@ export default function MessagesPage() {
     let active = true;
     async function loadMessages() {
       try {
-        const res = await apiClient<any>(`messages/conversations/${convId}?limit=50`);
-        const items = Array.isArray((res as any).data) ? (res as any).data : [];
-        const mapped: MessageItem[] = items.map((m: any) => ({
+        interface RawMessage {
+          id: string;
+          sender_id?: string;
+          content: string;
+          created_at?: string;
+        }
+        const res = await apiClient<RawMessage[]>(`messages/conversations/${convId}?limit=50`);
+        const items = Array.isArray(res.data) ? res.data : [];
+        const mapped: MessageItem[] = items.map((m) => ({
           id: m.id,
           sender: currentUserId && m.sender_id === currentUserId ? 'You' : (m.sender_id || 'Participant'),
           isSelf: Boolean(currentUserId && m.sender_id === currentUserId),
@@ -285,11 +304,11 @@ export default function MessagesPage() {
       setErrorMsg(null);
       setIsSending(true);
       try {
-        const res = await apiClient<any>(`messages/conversations/${selectedConv.id}`, {
+        const res = await apiClient<{ id?: string; content?: string; created_at?: string }>(`messages/conversations/${selectedConv.id}`, {
           method: 'POST',
           body: JSON.stringify({ content: userText }),
         });
-        const created = (res as any).data || {};
+        const created = res.data || {};
         const newMsg: MessageItem = {
           id: created.id || `msg-${Date.now()}`,
           sender: 'You',
