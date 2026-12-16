@@ -96,10 +96,12 @@ jobs:
           node-version: 20
           cache: 'pnpm'
 
-      - name: Install Dependencies & Chromium
+      - name: Install Dependencies, Chromium & Multilingual Noto Fonts
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-cjk
 
       - name: Run Staging Acceptance Tests
         run: pnpm exec playwright test

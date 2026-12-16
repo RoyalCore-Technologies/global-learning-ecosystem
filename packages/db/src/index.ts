@@ -45,6 +45,21 @@ export const MONETIZATION_TABLES = {
   PAYMENT_TRANSACTIONS: 'payment_transactions',
 } as const;
 
+export const CREATOR_VERIFICATION_TABLES = {
+  CREATOR_VERIFICATION_REQUESTS: 'creator_verification_requests',
+} as const;
+
+export const CREATOR_LEDGER_TABLES = {
+  CREATOR_LEDGER_ENTRIES: 'creator_ledger_entries',
+  CREATOR_LEDGER_ADJUSTMENT_REQUESTS: 'creator_ledger_adjustment_requests',
+} as const;
+
+export const CREATOR_PAYOUT_TABLES = {
+  CREATOR_PAYOUT_PROVIDER_ACCOUNTS: 'creator_payout_provider_accounts',
+  CREATOR_PAYOUT_REQUESTS: 'creator_payout_requests',
+  CREATOR_PAYOUT_AUDIT_EVENTS: 'creator_payout_audit_events',
+} as const;
+
 export const MONETIZATION_COLUMNS = {
   PAYMENT_WEBHOOKS_RETRY_COUNT: 'retry_count',
   PAYMENT_WEBHOOKS_NEXT_RETRY_AT: 'next_retry_at',
@@ -53,6 +68,12 @@ export const MONETIZATION_COLUMNS = {
 
 export const MONETIZATION_FUNCTIONS = {
   PROCESS_MONETIZATION_WEBHOOK: 'process_monetization_webhook',
+  RECORD_CREATOR_LEDGER_ENTRY: 'record_creator_ledger_entry',
+  GET_CREATOR_LEDGER_BALANCES: 'get_creator_ledger_balances',
+  CLAIM_PENDING_WEBHOOK_EVENTS: 'claim_pending_webhook_events',
+  APPROVE_CREATOR_LEDGER_ADJUSTMENT: 'approve_creator_ledger_adjustment',
+  RESERVE_CREATOR_PAYOUT_REQUEST: 'reserve_creator_payout_request',
+  TRANSITION_CREATOR_PAYOUT_REQUEST: 'transition_creator_payout_request',
 } as const;
 
 export const AI_TABLES = {
@@ -117,6 +138,7 @@ export const CHILD_SAFETY_FUNCTIONS = {
   REDEEM_GUARDIAN_CONSENT_TOKEN: 'redeem_guardian_consent_token',
   REVOKE_GUARDIAN_CONSENT: 'revoke_guardian_consent',
   EXECUTE_USER_PRIVACY_TOMBSTONE: 'execute_user_privacy_tombstone',
+  IS_ACTIVE_CHILD_SAFETY_OFFICER: 'is_active_child_safety_officer',
 } as const;
 
 /**
