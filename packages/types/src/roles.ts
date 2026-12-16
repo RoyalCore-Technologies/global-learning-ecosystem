@@ -4,7 +4,8 @@ export enum UserRole {
   EDUCATOR = 'EDUCATOR',
   CREATOR = 'CREATOR',
   RESEARCHER = 'RESEARCHER',
-  ADMIN = 'ADMIN'
+  ADMIN = 'ADMIN',
+  FOUNDER = 'FOUNDER'
 }
 
 /**
@@ -24,8 +25,24 @@ export const PRIVILEGED_ROLES: readonly UserRole[] = [
   UserRole.EDUCATOR,
   UserRole.CREATOR,
   UserRole.RESEARCHER,
-  UserRole.ADMIN
+  UserRole.ADMIN,
+  UserRole.FOUNDER
 ] as const;
+
+/**
+ * Checks whether a given role is the exclusive Founder Master role.
+ */
+export function isFounderRole(role: UserRole | string): boolean {
+  return role === UserRole.FOUNDER;
+}
+
+/**
+ * Checks whether an ordinary administrator may assign the target role.
+ * Ordinary admins can never assign, promote to, or revoke the FOUNDER role.
+ */
+export function canAdminAssignRole(targetRole: UserRole | string): boolean {
+  return targetRole !== UserRole.FOUNDER;
+}
 
 /**
  * Checks whether a given role is privileged.

@@ -31,16 +31,137 @@ export interface CreatorPayoutRecord {
   created_at: string;
 }
 
+export type CreatorLedgerEntryType =
+  | 'EARNING_CREDIT'
+  | 'REFUND_REVERSAL'
+  | 'DISPUTE_HOLD'
+  | 'DISPUTE_RELEASE'
+  | 'DISPUTE_LOSS'
+  | 'MANUAL_ADJUSTMENT'
+  | 'PAYOUT_RESERVE'
+  | 'PAYOUT_SETTLED'
+  | 'PAYOUT_REVERSAL';
+
+export interface CreatorLedgerEntry {
+  id: string;
+  creator_id: string;
+  currency: string;
+  amount_minor_units: number;
+  gross_amount_minor_units: number;
+  platform_fee_minor_units: number;
+  entry_type: CreatorLedgerEntryType;
+  source_transaction_id: string | null;
+  source_webhook_event_id: string | null;
+  original_entry_id: string | null;
+  idempotency_key: string;
+  created_at: string;
+  settlement_eligible_at: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface CurrencyEarningsBreakdown {
+  currency: string;
+  gross_minor_units: number;
+  platform_fee_minor_units: number;
+  net_minor_units: number;
+  pending_settlement_minor_units: number;
+  held_minor_units: number;
+  reversed_minor_units: number;
+  available_balance_minor_units: number;
+  pending_payout_minor_units: number;
+  lifetime_paid_minor_units: number;
+}
+
 export interface CreatorEarningsSummary {
   creator_id: string;
   currency: string;
   total_gross_cents: number;
   total_platform_fee_cents: number;
   total_net_cents: number;
+  pending_settlement_cents?: number;
+  held_balance_cents?: number;
+  reversed_amount_cents?: number;
   available_balance_cents: number;
   pending_payout_cents: number;
   lifetime_paid_cents: number;
+  can_receive_payouts?: boolean;
+  balances_by_currency?: CurrencyEarningsBreakdown[];
   payout_records: CreatorPayoutRecord[];
+}
+
+export interface WebhookWorkerRunResult {
+  workerId: string;
+  recoveredStaleCount: number;
+  claimedCount: number;
+  succeededCount: number;
+  retriedCount: number;
+  deadLetteredCount: number;
+  skippedCount: number;
+}
+
+export type ReconciliationDiscrepancyType =
+  | 'MISSING_LEDGER_ENTRY'
+  | 'DUPLICATE_LEDGER_ENTRY'
+  | 'INVALID_REVENUE_SPLIT'
+  | 'REFUND_REVERSAL_MISMATCH'
+  | 'DISPUTE_HOLD_MISMATCH'
+  | 'CURRENCY_MISMATCH'
+  | 'NEGATIVE_CREATOR_BALANCE'
+  | 'SETTLEMENT_HOLD_INCONSISTENCY';
+
+export interface ReconciliationDiscrepancy {
+  type: ReconciliationDiscrepancyType;
+  severity: 'HIGH' | 'MEDIUM' | 'INFO';
+  creator_id: string | null;
+  currency: string;
+  source_transaction_id: string | null;
+  ledger_entry_id: string | null;
+  expected_minor_units?: number;
+  actual_minor_units?: number;
+  message: string;
+}
+
+export interface ReconciliationCurrencySummary {
+  currency: string;
+  transactions_checked: number;
+  ledger_entries_checked: number;
+  expected_creator_net_minor_units: number;
+  actual_creator_net_minor_units: number;
+  discrepancy_count: number;
+}
+
+export interface ReconciliationReport {
+  generated_at: string;
+  scope_creator_id: string | null;
+  status: 'CLEAN' | 'DISCREPANCIES_FOUND';
+  total_transactions_checked: number;
+  total_ledger_entries_checked: number;
+  discrepancy_count: number;
+  summaries_by_currency: ReconciliationCurrencySummary[];
+  discrepancies: ReconciliationDiscrepancy[];
+}
+
+export type ManualAdjustmentStatus = 'PENDING_APPROVAL' | 'APPROVED_POSTED' | 'REJECTED';
+
+export interface ManualAdjustmentRequestRecord {
+  id: string;
+  creator_id: string;
+  currency: string;
+  amount_minor_units: number;
+  reason: string;
+  source_reference: string;
+  source_transaction_id: string | null;
+  requested_by: string;
+  requested_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  rejected_by: string | null;
+  rejected_at: string | null;
+  decision_notes: string | null;
+  status: ManualAdjustmentStatus;
+  posted_ledger_entry_id: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface CheckoutSessionRequest {
@@ -138,6 +259,9 @@ export type WebhookEventType =
   | 'payment.succeeded'
   | 'payment.failed'
   | 'payment.refunded'
+  | 'payment.disputed'
+  | 'dispute.won'
+  | 'dispute.lost'
   | 'payout.processed'
   | 'payout.failed';
 
@@ -461,5 +585,151 @@ export interface PaymentExceptionMetadata {
   retryAfterMs?: number;
   operation?: string;
   details?: Record<string, unknown>;
+}
+
+// ==============================================================================
+// P2.4 PROVIDER-INDEPENDENT PAYOUT ARCHITECTURE & SAFE SIMULATION CONTRACTS
+// ==============================================================================
+
+export type PayoutProviderCode =
+  | 'UNCONFIGURED'
+  | 'STRIPE_CONNECT_STUB'
+  | 'RAZORPAY_ROUTE_STUB'
+  | 'SIMULATED_TEST_PAYOUT';
+
+export type PayoutExecutionMode = 'PRODUCTION' | 'SIMULATION';
+
+export type PayoutOnboardingStatus =
+  | 'NOT_STARTED'
+  | 'PENDING_EXTERNAL_ONBOARDING'
+  | 'RESTRICTED'
+  | 'ACTIVE';
+
+export type PayoutRequestStatus =
+  | 'INELIGIBLE'
+  | 'DRAFT'
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'PROVIDER_PENDING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export interface PayoutCurrencyLimitPolicy {
+  currency: string;
+  min_minor_units: number;
+  max_minor_units: number;
+  policy_source: 'DEFAULT_POLICY' | 'CONFIGURED_POLICY';
+}
+
+export interface PayoutProviderCapabilities {
+  providerCode: PayoutProviderCode;
+  supportedCurrencies: string[];
+  supportsScheduledPayout: boolean;
+  requiresExternalOnboarding: boolean;
+  isSimulationOnly: boolean;
+  liveDisbursementEnabled: boolean;
+}
+
+export interface PayoutOnboardingState {
+  creatorId: string;
+  providerCode: PayoutProviderCode;
+  onboardingStatus: PayoutOnboardingStatus;
+  payoutsEnabled: boolean;
+  isSimulation: boolean;
+  requirementsPending: string[];
+  externalAccountRef: string | null;
+}
+
+export interface PayoutDispatchCommand {
+  payoutRequestId: string;
+  creatorId: string;
+  currency: string;
+  amountMinorUnits: number;
+  idempotencyKey: string;
+  reconciliationReference: string;
+  executionMode: PayoutExecutionMode;
+  isSimulation: boolean;
+  simulatedOutcome?: 'SUCCEED' | 'FAIL' | 'PENDING';
+}
+
+export interface PayoutDispatchResult {
+  accepted: boolean;
+  providerCode: PayoutProviderCode;
+  providerPayoutReference: string | null;
+  providerStatus: 'PENDING' | 'COMPLETED' | 'FAILED' | 'BLOCKED';
+  isSimulation: boolean;
+  moneyTransferred: false | boolean;
+  simulationNotice?: string;
+  failureCode?: string;
+  failureMessage?: string;
+  reconciliationReference: string;
+}
+
+export interface PayoutProviderWebhookUpdate {
+  providerCode: PayoutProviderCode;
+  providerEventId: string;
+  providerPayoutReference: string;
+  outcome: 'COMPLETED' | 'FAILED';
+  failureCode?: string;
+  failureMessage?: string;
+  isSimulation: boolean;
+}
+
+export interface PayoutEligibilityAssessment {
+  creator_id: string;
+  currency: string;
+  requested_amount_minor_units: number | null;
+  eligible_to_reserve: boolean;
+  can_receive_payouts: boolean;
+  available_balance_minor_units: number;
+  pending_settlement_minor_units: number;
+  held_minor_units: number;
+  policy_limits: PayoutCurrencyLimitPolicy;
+  onboarding_state: PayoutOnboardingState;
+  blocking_reasons: string[];
+}
+
+export interface CreatorPayoutRequestRecord {
+  id: string;
+  creator_id: string;
+  currency: string;
+  amount_minor_units: number;
+  status: PayoutRequestStatus;
+  idempotency_key: string;
+  provider_code: PayoutProviderCode;
+  execution_mode: PayoutExecutionMode;
+  is_simulation: boolean;
+  provider_payout_reference: string | null;
+  reconciliation_reference: string;
+  reserved_ledger_entry_id: string | null;
+  reversal_ledger_entry_id: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
+  provider_dispatched_at: string | null;
+  completed_at: string | null;
+  failed_at: string | null;
+  failure_code: string | null;
+  failure_message: string | null;
+  eligibility_snapshot: Record<string, unknown>;
+  policy_snapshot: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreatorPayoutAuditEventRecord {
+  id: string;
+  payout_request_id: string;
+  creator_id: string;
+  from_status: string | null;
+  to_status: PayoutRequestStatus;
+  actor_id: string | null;
+  actor_type: 'CREATOR' | 'ADMIN' | 'SYSTEM' | 'PROVIDER_WEBHOOK' | 'SIMULATOR';
+  is_simulation: boolean;
+  reason: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
 }
 

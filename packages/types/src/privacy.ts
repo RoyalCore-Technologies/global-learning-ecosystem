@@ -157,3 +157,80 @@ export interface WardDetails {
   };
   approved_contacts: GuardianApprovedContact[];
 }
+
+// ==============================================================================
+// P3 CENTRAL CHILD-SAFETY POLICY ENGINE & MODERATION AUDIT TYPES
+// ==============================================================================
+
+export type SafetyPolicyAction =
+  | 'VIEW_PROFILE'
+  | 'DISCOVER_PROFILE'
+  | 'FOLLOW_USER'
+  | 'SEND_DIRECT_MESSAGE'
+  | 'CREATE_POST'
+  | 'CREATE_COMMENT'
+  | 'JOIN_COMMUNITY'
+  | 'CREATE_CHANNEL'
+  | 'PUBLISH_PAID_COURSE'
+  | 'RECEIVE_PAYOUTS'
+  | 'ACCESS_AI_ASSISTANT';
+
+export type SafetyRestrictionReasonCode =
+  | 'AGE_UNKNOWN'
+  | 'MINOR_RESTRICTED'
+  | 'GUARDIAN_CONSENT_REQUIRED'
+  | 'GUARDIAN_SCOPE_DENIED'
+  | 'GUARDIAN_CANNOT_ENABLE_PAYOUTS'
+  | 'ACCOUNT_BANNED'
+  | 'ACCOUNT_TOMBSTONED'
+  | 'USER_BLOCKED'
+  | 'TARGET_UNAVAILABLE'
+  | 'PRIVATE_PROFILE'
+  | 'ADULT_VERIFICATION_REQUIRED'
+  | 'EDUCATIONAL_NEXUS_REQUIRED'
+  | 'MONETIZATION_LOCKED_FOR_MINORS'
+  | 'RATE_LIMIT_EXCEEDED';
+
+export interface SafetyPolicyEvaluation {
+  user_id: string;
+  effective_age_bracket: AgeBracket;
+  age_assurance_level: AgeAssuranceLevel;
+  has_age_contradiction: boolean;
+  is_banned: boolean;
+  is_tombstoned: boolean;
+  is_private: boolean;
+  messaging_permission: MessagingPermission;
+  guardian_consent_status: ConsentStatus | 'NONE' | 'NOT_APPLICABLE';
+  guardian_scope: GuardianConsentScope | null;
+  capabilities: {
+    can_view_public_discovery: boolean;
+    can_create_posts: boolean;
+    can_create_comments: boolean;
+    can_send_direct_messages: boolean;
+    can_author_educational_content: boolean;
+    can_publish_paid_courses: boolean;
+    can_receive_payouts: boolean;
+    can_access_ai_assistant: boolean;
+  };
+  restriction_codes: SafetyRestrictionReasonCode[];
+  guidance_message: string;
+}
+
+export interface SafetyActionDecision {
+  allowed: boolean;
+  action: SafetyPolicyAction;
+  reason_codes: SafetyRestrictionReasonCode[];
+  user_message: string;
+}
+
+export interface ModerationAuditEventRecord {
+  id: string;
+  report_id: string;
+  actor_id: string;
+  from_state: string | null;
+  to_state: string;
+  action_taken: string;
+  notes: string | null;
+  is_automated_triage: boolean;
+  created_at: string;
+}

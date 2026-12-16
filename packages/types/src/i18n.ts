@@ -23,6 +23,16 @@ export type TextDirection = 'ltr' | 'rtl';
  */
 export const BCP47_LANGUAGE_TAG_REGEX = /^[a-z]{2,3}(-[A-Za-z0-9]+)*$/;
 
+export type TranslationCompleteness = 'complete' | 'provisional';
+export type TranslationReviewStatus = 'canonical' | 'provisional-needs-human-review';
+
+export interface LocaleFormattingConfig {
+  numberLocale: string;
+  currencyDisplay: 'symbol' | 'narrowSymbol' | 'code';
+  dateStyle: 'short' | 'medium' | 'long';
+  numeralSystem: 'latn' | 'arab';
+}
+
 export interface LanguageOption {
   code: SupportedLanguage;
   label: string;
@@ -30,6 +40,10 @@ export interface LanguageOption {
   dir: TextDirection;
   bcp47: string;
   isRTL: boolean;
+  fallbackLocale: SupportedLanguage;
+  completeness: TranslationCompleteness;
+  humanReviewStatus: TranslationReviewStatus;
+  formatting: LocaleFormattingConfig;
 }
 
 /**
@@ -39,19 +53,142 @@ export const DEFAULT_LANGUAGE: SupportedLanguage = 'en';
 
 /**
  * Canonical registry of all 10 supported launch languages.
+ * Non-English UI catalogs are marked provisional until editorial sign-off per region.
  */
 export const SUPPORTED_LANGUAGES: readonly LanguageOption[] = [
-  { code: 'en', label: 'English', nativeLabel: 'English', dir: 'ltr', bcp47: 'en-US', isRTL: false },
-  { code: 'es', label: 'Spanish', nativeLabel: 'Español', dir: 'ltr', bcp47: 'es-ES', isRTL: false },
-  { code: 'fr', label: 'French', nativeLabel: 'Français', dir: 'ltr', bcp47: 'fr-FR', isRTL: false },
-  { code: 'de', label: 'German', nativeLabel: 'Deutsch', dir: 'ltr', bcp47: 'de-DE', isRTL: false },
-  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', dir: 'ltr', bcp47: 'hi-IN', isRTL: false },
-  { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు', dir: 'ltr', bcp47: 'te-IN', isRTL: false },
-  { code: 'zh', label: 'Chinese', nativeLabel: '中文', dir: 'ltr', bcp47: 'zh-CN', isRTL: false },
-  { code: 'ar', label: 'Arabic', nativeLabel: 'العربية', dir: 'rtl', bcp47: 'ar-SA', isRTL: true },
-  { code: 'ja', label: 'Japanese', nativeLabel: '日本語', dir: 'ltr', bcp47: 'ja-JP', isRTL: false },
-  { code: 'pt', label: 'Portuguese', nativeLabel: 'Português', dir: 'ltr', bcp47: 'pt-BR', isRTL: false },
+  {
+    code: 'en',
+    label: 'English',
+    nativeLabel: 'English',
+    dir: 'ltr',
+    bcp47: 'en-US',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'complete',
+    humanReviewStatus: 'canonical',
+    formatting: { numberLocale: 'en-US', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'es',
+    label: 'Spanish',
+    nativeLabel: 'Español',
+    dir: 'ltr',
+    bcp47: 'es-ES',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'es-ES', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'fr',
+    label: 'French',
+    nativeLabel: 'Français',
+    dir: 'ltr',
+    bcp47: 'fr-FR',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'fr-FR', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'de',
+    label: 'German',
+    nativeLabel: 'Deutsch',
+    dir: 'ltr',
+    bcp47: 'de-DE',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'de-DE', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'hi',
+    label: 'Hindi',
+    nativeLabel: 'हिन्दी',
+    dir: 'ltr',
+    bcp47: 'hi-IN',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'hi-IN', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'te',
+    label: 'Telugu',
+    nativeLabel: 'తెలుగు',
+    dir: 'ltr',
+    bcp47: 'te-IN',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'te-IN', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'zh',
+    label: 'Chinese',
+    nativeLabel: '中文',
+    dir: 'ltr',
+    bcp47: 'zh-CN',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'zh-CN', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'ar',
+    label: 'Arabic',
+    nativeLabel: 'العربية',
+    dir: 'rtl',
+    bcp47: 'ar-SA',
+    isRTL: true,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'ar-SA', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'arab' },
+  },
+  {
+    code: 'ja',
+    label: 'Japanese',
+    nativeLabel: '日本語',
+    dir: 'ltr',
+    bcp47: 'ja-JP',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'ja-JP', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
+  {
+    code: 'pt',
+    label: 'Portuguese',
+    nativeLabel: 'Português',
+    dir: 'ltr',
+    bcp47: 'pt-BR',
+    isRTL: false,
+    fallbackLocale: 'en',
+    completeness: 'provisional',
+    humanReviewStatus: 'provisional-needs-human-review',
+    formatting: { numberLocale: 'pt-BR', currencyDisplay: 'symbol', dateStyle: 'medium', numeralSystem: 'latn' },
+  },
 ] as const;
+
+export function getLocaleRegistrySummary() {
+  return SUPPORTED_LANGUAGES.map((l) => ({
+    code: l.code,
+    nativeLabel: l.nativeLabel,
+    dir: l.dir,
+    bcp47: l.bcp47,
+    fallbackLocale: l.fallbackLocale,
+    completeness: l.completeness,
+    humanReviewStatus: l.humanReviewStatus,
+  }));
+}
 
 export const SUPPORTED_LANGUAGE_CODES: readonly SupportedLanguage[] = SUPPORTED_LANGUAGES.map(
   (lang) => lang.code

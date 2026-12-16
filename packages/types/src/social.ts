@@ -39,11 +39,28 @@ export type ReportTarget =
   | 'COMMUNITY'
   | 'MESSAGE';
 
+export type ReportCategory =
+  | 'HARASSMENT'
+  | 'INAPPROPRIATE_CONTACT'
+  | 'IMPERSONATION'
+  | 'UNSAFE_CONTENT'
+  | 'PRIVACY_VIOLATION'
+  | 'SPAM'
+  | 'SUSPICIOUS_ACTIVITY'
+  | 'OTHER';
+
 export type ReportStatus =
+  | 'NEW'
+  | 'TRIAGED'
+  | 'UNDER_REVIEW'
+  | 'ACTION_REQUIRED'
   | 'PENDING'
   | 'INVESTIGATING'
   | 'RESOLVED'
-  | 'DISMISSED';
+  | 'DISMISSED'
+  | 'ESCALATED';
+
+export type AppealStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'DENIED';
 
 export type CommunityRole = 'MEMBER' | 'MODERATOR' | 'LEAD';
 
@@ -227,13 +244,20 @@ export interface Report {
   reporter_id: string;
   target_type: ReportTarget;
   target_id: string;
+  category?: ReportCategory;
   reason: string;
   status: ReportStatus;
+  workflow_state?: ReportStatus;
   severity?: SafetyReportSeverity;
   is_child_safety_alert?: boolean;
   assigned_specialist_id?: string | null;
   resolved_by?: string | null;
   resolution_notes?: string | null;
+  appeal_status?: AppealStatus;
+  appeal_reason?: string | null;
+  appealed_at?: string | null;
+  appeal_reviewed_by?: string | null;
+  appeal_decision_notes?: string | null;
   created_at: string;
   resolved_at?: string | null;
 }
