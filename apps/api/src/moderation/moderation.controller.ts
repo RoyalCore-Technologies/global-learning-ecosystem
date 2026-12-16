@@ -8,12 +8,15 @@ import {
   Query,
   UseGuards,
   ParseIntPipe,
+  ParseUUIDPipe,
   DefaultValuePipe,
+  Inject,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ModerationService } from './moderation.service.js';
 import { CreateReportDto } from './dto/create-report.dto.js';
-import { ResolveReportDto } from './dto/resolve-report.dto.js';
+import { AppealReportDto, ResolveReportDto, ReviewAppealDto } from './dto/resolve-report.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { AdminGuard } from './guards/admin.guard.js';
 import { ChildSafetyOfficerGuard } from './guards/child-safety-officer.guard.js';
@@ -26,22 +29,34 @@ import type { ReportStatus, SafetyReportSeverity } from '@platform/types';
 @Controller('reports')
 export class ModerationController {
   constructor(
-    private readonly moderationService: ModerationService,
-    private readonly databaseService: DatabaseService
+    @Inject(ModerationService) private readonly moderationService: ModerationService,
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
 
   private async isUserChildSafetyOfficer(userId: string): Promise<boolean> {
-    const client = this.databaseService.getClient();
-    const { data } = await client
-      .from('profile_safety_settings')
-      .select('is_child_safety_officer')
-      .eq('user_id', userId)
-      .maybeSingle();
-    return data?.is_child_safety_officer === true;
+    const client = this.databaseService.getAdminClient();
+    const [safetyRes, profileRes] = await Promise.all([
+      client
+        .from('profile_safety_settings')
+        .select('is_child_safety_officer')
+        .eq('user_id', userId)
+        .maybeSingle(),
+      client
+        .from('profiles')
+        .select('is_banned, is_tombstoned')
+        .eq('id', userId)
+        .maybeSingle(),
+    ]);
+    return (
+      safetyRes.data?.is_child_safety_officer === true &&
+      profileRes.data?.is_banned === false &&
+      profileRes.data?.is_tombstoned === false
+    );
   }
 
   @Post()
   @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Submit an abuse, harassment, safety, or academic misconduct report' })
   @ApiResponse({ status: 201, description: 'Report filed successfully' })
@@ -209,9 +224,9 @@ export class ModerationController {
   @ApiResponse({ status: 403, description: 'Forbidden' })
   @ApiResponse({ status: 404, description: 'Report not found' })
   async assignSpecialist(
-    @Param('id') reportId: string,
+    @Param('id', ParseUUIDPipe) reportId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body('specialist_id') specialistId: string
+    @Body('specialist_id', ParseUUIDPipe) specialistId: string
   ) {
     const updated = await this.moderationService.assignSpecialist(
       reportId,
@@ -249,5 +264,47 @@ export class ModerationController {
       data: resolved,
       message: `Report resolved as ${dto.status}.`,
     };
+  }
+
+  @Get('me/submitted')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Track status of safety reports submitted by the authenticated reporter' })
+  async getMySubmittedReports(@CurrentUser() user: AuthenticatedUser) {
+    const data = await this.moderationService.getMyReports(user.id);
+    return { success: true, data };
+  }
+
+  @Post(':id/appeal')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Submit an appeal against a resolved moderation enforcement decision' })
+  async submitAppeal(
+    @Param('id') reportId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: AppealReportDto
+  ) {
+    const data = await this.moderationService.submitAppeal(reportId, user.id, dto.appeal_reason);
+    return { success: true, data };
+  }
+
+  @Patch(':id/appeal/review')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Review an appeal with a distinct authorized reviewer (no self-review)' })
+  async reviewAppeal(
+    @Param('id') reportId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ReviewAppealDto
+  ) {
+    const isCSO = await this.isUserChildSafetyOfficer(user.id);
+    const data = await this.moderationService.reviewAppeal(
+      reportId,
+      user.id,
+      dto.decision,
+      dto.decision_notes,
+      isCSO
+    );
+    return { success: true, data };
   }
 }

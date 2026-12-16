@@ -3,11 +3,21 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
-import { validateProductionEnvironment, validatePaymentEnvironment } from './config/env-validation.js';
+import {
+  validateProductionEnvironment,
+  validatePaymentEnvironment,
+  validateRedisEnvironment,
+} from './config/env-validation.js';
 
 async function bootstrap() {
+  if (process.env.APP_MODE === 'worker') {
+    throw new Error(
+      'CONFIGURATION ERROR: APP_MODE=worker must start via worker entrypoint (dist/worker.js), not HTTP main.js.'
+    );
+  }
   validateProductionEnvironment();
   validatePaymentEnvironment();
+  validateRedisEnvironment();
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
   });
@@ -33,7 +43,7 @@ async function bootstrap() {
   // Global API Prefix with exclusion for base health probe
   const apiPrefix = process.env.API_PREFIX || 'api/v1';
   app.setGlobalPrefix(apiPrefix, {
-    exclude: ['health'],
+    exclude: ['health', 'health/live', 'health/ready'],
   });
 
   // OpenAPI / Swagger Documentation

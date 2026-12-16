@@ -1,6 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
-import type { ReportTarget, SafetyReportSeverity } from '@platform/types';
+import type { ReportCategory, ReportTarget, SafetyReportSeverity } from '@platform/types';
+
+export const REPORT_CATEGORIES: readonly ReportCategory[] = [
+  'HARASSMENT',
+  'INAPPROPRIATE_CONTACT',
+  'IMPERSONATION',
+  'UNSAFE_CONTENT',
+  'PRIVACY_VIOLATION',
+  'SPAM',
+  'SUSPICIOUS_ACTIVITY',
+  'OTHER',
+] as const;
 
 export class CreateReportDto {
   @ApiProperty({
@@ -20,8 +31,17 @@ export class CreateReportDto {
   @IsUUID()
   target_id: string;
 
+  @ApiPropertyOptional({
+    enum: REPORT_CATEGORIES,
+    default: 'OTHER',
+    description: 'Normalized safety or policy violation category',
+  })
+  @IsOptional()
+  @IsEnum(REPORT_CATEGORIES)
+  category?: ReportCategory = 'OTHER';
+
   @ApiProperty({
-    example: 'Contains academically fraudulent citation claims and plagiarism.',
+    example: 'Contains unsolicited contact or unsafe behavior violating platform rules.',
     description: 'Detailed explanation of the safety or integrity violation',
   })
   @IsNotEmpty()

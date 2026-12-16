@@ -1,0 +1,65 @@
+import 'reflect-metadata';
+import { Logger } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { WorkerModule } from './worker.module.js';
+import {
+  validateProductionEnvironment,
+  validatePaymentEnvironment,
+  validateRedisEnvironment,
+} from './config/env-validation.js';
+
+export async function bootstrapWorker() {
+  const logger = new Logger('WorkerBootstrap');
+
+  if (process.env.APP_MODE !== 'worker') {
+    throw new Error(
+      'CONFIGURATION ERROR: Dedicated worker entrypoint requires APP_MODE=worker.'
+    );
+  }
+  if (process.env.ENABLE_WEBHOOK_WORKER !== 'true') {
+    throw new Error(
+      'CONFIGURATION ERROR: Dedicated worker entrypoint requires ENABLE_WEBHOOK_WORKER=true.'
+    );
+  }
+
+  validateProductionEnvironment();
+  validatePaymentEnvironment();
+  validateRedisEnvironment();
+
+  // ApplicationContext boots DI services and lifecycle hooks without opening an HTTP port.
+  const appContext = await NestFactory.createApplicationContext(WorkerModule, {
+    logger: ['log', 'warn', 'error'],
+  });
+
+  appContext.enableShutdownHooks();
+
+  let shuttingDown = false;
+  const handleSignal = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.log(`Received ${signal}; draining background worker and shutting down...`);
+    try {
+      await appContext.close();
+      process.exit(0);
+    } catch (err) {
+      logger.error(
+        `Worker shutdown error: ${err instanceof Error ? err.message : 'unknown error'}`
+      );
+      process.exit(1);
+    }
+  };
+
+  process.on('SIGTERM', () => void handleSignal('SIGTERM'));
+  process.on('SIGINT', () => void handleSignal('SIGINT'));
+
+  logger.log('Learnova background worker context initialized (no public HTTP port bound).');
+  return appContext;
+}
+
+if (process.env.NODE_ENV !== 'test') {
+  void bootstrapWorker().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.error('[Platform Worker] Fatal startup failure:', err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

@@ -26,6 +26,7 @@ export class ChannelsController {
   constructor(private readonly channelsService: ChannelsService) {}
 
   @Get()
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Discover creator channels' })
   @ApiResponse({ status: 200, description: 'Channels list retrieved successfully' })
   async getChannels(

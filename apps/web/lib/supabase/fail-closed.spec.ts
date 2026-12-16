@@ -36,6 +36,22 @@ describe('Frontend Production Fail-Closed Behavior', () => {
         /FATAL CONFIGURATION ERROR: Supabase authentication credentials are missing or unconfigured/i
       );
     });
+
+    it('throws fatal configuration error in production for template placeholders (your-project-id, your-supabase-anon-key, sanitized_)', async () => {
+      process.env.NODE_ENV = 'production';
+
+      process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://your-project-id.supabase.co';
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'your-supabase-anon-key';
+      await expect(requireAuthUser('/dashboard')).rejects.toThrow(
+        /FATAL CONFIGURATION ERROR: Supabase authentication credentials are missing or unconfigured/i
+      );
+
+      process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://staging-project-id.supabase.co';
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.sanitized_staging_anon_key';
+      await expect(requireAuthUser('/dashboard')).rejects.toThrow(
+        /FATAL CONFIGURATION ERROR: Supabase authentication credentials are missing or unconfigured/i
+      );
+    });
   });
 
   describe('updateSession Middleware (Edge Proxy Layer)', () => {
@@ -51,6 +67,20 @@ describe('Frontend Production Fail-Closed Behavior', () => {
       const json = await res.json();
       expect(json.error).toBe('service_unavailable');
       expect(json.message).toMatch(/Authentication service is unconfigured or unavailable/i);
+    });
+
+    it('returns 503 Service Unavailable for protected routes in production when configuration uses template placeholders', async () => {
+      process.env.NODE_ENV = 'production';
+
+      process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://your-project-id.supabase.co';
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'your-supabase-anon-key';
+      const resExample = await updateSession(new NextRequest('https://learnova.internal/dashboard'));
+      expect(resExample.status).toBe(503);
+
+      process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://staging-project-id.supabase.co';
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.sanitized_staging_anon_key';
+      const resSanitized = await updateSession(new NextRequest('https://learnova.internal/dashboard'));
+      expect(resSanitized.status).toBe(503);
     });
 
     it('returns 503 for all protected ecosystem routes (/creator, /courses, /ai-assistant) when unconfigured in production', async () => {

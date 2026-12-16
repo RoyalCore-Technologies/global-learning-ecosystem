@@ -26,12 +26,10 @@ export function Breadcrumbs({
 
   if (!items || items.length === 0) return null;
 
-  // Determine items to display based on maxItems and isExpanded
   const shouldCollapse = items.length > maxItems && !isExpanded;
-  
+
   let displayedItems = items;
   if (shouldCollapse) {
-    // Show first item, collapsed ellipsis indicator, and last 2 items
     displayedItems = [
       items[0],
       { label: '...', href: undefined },
@@ -40,13 +38,13 @@ export function Breadcrumbs({
   }
 
   const defaultSeparator = (
-    <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0 rtl:rotate-180" aria-hidden="true" />
+    <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0 rtl:rotate-180" aria-hidden="true" />
   );
 
   return (
     <nav
       aria-label="Breadcrumb"
-      className={cn('flex items-center text-xs text-slate-400 select-none overflow-x-auto py-1', className)}
+      className={cn('flex items-center text-xs text-muted-foreground select-none overflow-x-auto py-1', className)}
       {...props}
     >
       <ol className="flex items-center gap-1.5 flex-nowrap min-w-0">
@@ -62,7 +60,7 @@ export function Breadcrumbs({
                   type="button"
                   onClick={() => setIsExpanded(true)}
                   aria-label="Show collapsed breadcrumbs"
-                  className="p-1 rounded hover:bg-surface-elevated text-slate-400 hover:text-white transition-colors focus:outline-none focus:ring-1 focus:ring-brand-indigo-400"
+                  className="p-1 rounded hover:bg-surface-subtle text-muted-foreground hover:text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
                 >
                   <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -76,7 +74,7 @@ export function Breadcrumbs({
               {item.href && !isLast ? (
                 <Link
                   href={item.href}
-                  className="flex items-center gap-1 hover:text-slate-200 transition-colors truncate max-w-[140px] sm:max-w-[200px] focus:outline-none focus:underline"
+                  className="flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-[140px] sm:max-w-[200px] focus:outline-none focus:underline"
                 >
                   {Icon && <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
                   <span className="truncate">{item.label}</span>
@@ -86,7 +84,7 @@ export function Breadcrumbs({
                   aria-current={isLast ? 'page' : undefined}
                   className={cn(
                     'flex items-center gap-1 truncate max-w-[160px] sm:max-w-[260px]',
-                    isLast ? 'font-medium text-slate-100' : 'text-slate-400'
+                    isLast ? 'font-semibold text-foreground' : 'text-muted-foreground'
                   )}
                 >
                   {Icon && <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}

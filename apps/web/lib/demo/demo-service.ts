@@ -11,10 +11,12 @@
   DEMO_COMMUNITIES,
   DEMO_COMMUNITY_MEMBERS,
 } from './demo-fixtures';
-import type {
+import {
   ApiResponse,
   Course,
   AiQueryResponseDto,
+  UserRole,
+  type CreatorEligibilityEvaluation,
 } from '@platform/types';
 
 export const DEMO_STORAGE_KEY = 'learnova_demo_active';
@@ -88,6 +90,23 @@ export function deactivateDemoMode(): void {
     }
   }
 }
+
+let inMemoryCreatorEligibility: CreatorEligibilityEvaluation = {
+  user_id: DEMO_STUDENT.id,
+  age_bracket: 'ADULT',
+  age_assurance_level: 'INSTITUTIONAL_VERIFIED',
+  role: UserRole.CREATOR,
+  verification_status: 'VERIFIED',
+  guardian_consent_status: 'NOT_APPLICABLE',
+  can_author_educational_content: true,
+  can_publish_paid_courses: true,
+  can_access_monetization_earnings: true,
+  can_receive_payouts: false,
+  overall_status: 'ELIGIBLE',
+  restriction_codes: ['PAYOUT_PROVIDER_NOT_ONBOARDED'],
+  summary_message:
+    '[Demo Simulation] Simulated verified adult creator preview. Production creator verification and payouts are enforced exclusively by the backend API.',
+};
 
 /**
  * Helper to get active language code from localStorage or document lang.
@@ -658,6 +677,96 @@ export async function resolveDemoRequest<T = unknown>(
         unreadCount: unread,
       } as unknown as T,
     };
+  }
+
+  // Fail-closed payout simulation in Demo Mode (never authorizes real payouts)
+  if (cleanEndpoint === 'monetization/creator/payouts/request' && options.method === 'POST') {
+    return {
+      success: false,
+      error: 'CREATOR_PAYOUT_INELIGIBLE',
+      message:
+        '[Demo Simulation] Live payout disbursements are disabled until creator KYC and payment-provider onboarding are active.',
+    } as unknown as ApiResponse<T>;
+  }
+
+  // Creator Eligibility & Verification (P2.1)
+  if (cleanEndpoint.startsWith('creator/eligibility')) {
+    if (cleanEndpoint === 'creator/eligibility' && (!options.method || options.method === 'GET')) {
+      return {
+        success: true,
+        data: inMemoryCreatorEligibility as unknown as T,
+      };
+    }
+
+    if (cleanEndpoint === 'creator/eligibility/apply' && options.method === 'POST') {
+      inMemoryCreatorEligibility = {
+        ...inMemoryCreatorEligibility,
+        verification_status: 'PENDING',
+        can_publish_paid_courses: false,
+        can_access_monetization_earnings: false,
+        can_receive_payouts: false,
+        overall_status: 'PENDING_VERIFICATION',
+        restriction_codes: ['VERIFICATION_PENDING'],
+        summary_message:
+          '[Demo Simulation] Simulated verification submission is pending preview review. Live monetization remains controlled by the backend API.',
+      };
+      return {
+        success: true,
+        data: inMemoryCreatorEligibility as unknown as T,
+      };
+    }
+
+    if (cleanEndpoint.startsWith('creator/eligibility/admin/')) {
+      const remainder = cleanEndpoint.replace('creator/eligibility/admin/', '');
+      const targetUserId = remainder.split('/')[0] || inMemoryCreatorEligibility.user_id;
+
+      if (remainder.endsWith('/verification') && options.method === 'PATCH') {
+        let nextStatus: CreatorEligibilityEvaluation['verification_status'] = 'VERIFIED';
+        let nextRole = inMemoryCreatorEligibility.role;
+        try {
+          if (typeof options.body === 'string') {
+            const parsed = JSON.parse(options.body);
+            if (parsed.verification_status) nextStatus = parsed.verification_status;
+            if (parsed.promote_role) nextRole = parsed.promote_role;
+          }
+        } catch {
+          // ignore parse failures
+        }
+        inMemoryCreatorEligibility = {
+          ...inMemoryCreatorEligibility,
+          user_id: targetUserId,
+          role: nextRole,
+          verification_status: nextStatus,
+          can_publish_paid_courses: nextStatus === 'VERIFIED',
+          can_access_monetization_earnings: nextStatus === 'VERIFIED',
+          can_receive_payouts: false,
+          overall_status:
+            nextStatus === 'VERIFIED'
+              ? 'ELIGIBLE'
+              : nextStatus === 'PENDING'
+              ? 'PENDING_VERIFICATION'
+              : 'REJECTED_VERIFICATION',
+          restriction_codes:
+            nextStatus === 'VERIFIED'
+              ? ['PAYOUT_PROVIDER_NOT_ONBOARDED']
+              : nextStatus === 'PENDING'
+              ? ['VERIFICATION_PENDING']
+              : ['VERIFICATION_REJECTED'],
+        };
+        return {
+          success: true,
+          data: inMemoryCreatorEligibility as unknown as T,
+        };
+      }
+
+      return {
+        success: true,
+        data: {
+          ...inMemoryCreatorEligibility,
+          user_id: targetUserId,
+        } as unknown as T,
+      };
+    }
   }
 
   // 7. Session History (Clean empty state)

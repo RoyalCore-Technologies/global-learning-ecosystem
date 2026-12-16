@@ -66,4 +66,62 @@ describe('Platform Administration & Operations (Part 15)', () => {
       delete process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE;
     }
   });
+
+  it('supports inspecting and reviewing creator verification via /api/v1/creator/eligibility/admin/:userId (P2.1)', async () => {
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE = 'false';
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              user_id: 'cand-1',
+              age_bracket: 'ADULT',
+              age_assurance_level: 'VERIFIED',
+              role: 'STUDENT',
+              verification_status: 'PENDING',
+              can_publish_paid_courses: false,
+              can_receive_payouts: false,
+            },
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              user_id: 'cand-1',
+              age_bracket: 'ADULT',
+              age_assurance_level: 'VERIFIED',
+              role: 'CREATOR',
+              verification_status: 'VERIFIED',
+              can_publish_paid_courses: true,
+              can_receive_payouts: false,
+            },
+          }),
+          { status: 200 }
+        )
+      );
+
+    try {
+      const inspected = await apiClient<{ verification_status: string }>('creator/eligibility/admin/cand-1');
+      expect(inspected.data.verification_status).toBe('PENDING');
+
+      const reviewed = await apiClient<{ verification_status: string; can_receive_payouts: boolean }>(
+        'creator/eligibility/admin/cand-1/verification',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ verification_status: 'VERIFIED', promote_role: 'CREATOR' }),
+        }
+      );
+      expect(reviewed.data.verification_status).toBe('VERIFIED');
+      expect(reviewed.data.can_receive_payouts).toBe(false);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      delete process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE;
+    }
+  });
 });

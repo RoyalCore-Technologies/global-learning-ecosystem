@@ -78,7 +78,8 @@ export function formatNumber(
 }
 
 /**
- * Formats a currency value with appropriate currency symbol and formatting.
+ * Formats a currency value with explicit ISO currency code and locale conventions.
+ * Never derives currency from user UI language.
  */
 export function formatCurrency(
   amount: number,
@@ -86,12 +87,15 @@ export function formatCurrency(
   language: SupportedLanguage = 'en',
   options?: Intl.NumberFormatOptions
 ): string {
-  if (typeof amount !== 'number' || isNaN(amount)) return '$0.00';
+  const safeCurrency = (currency || 'USD').trim().toUpperCase();
+  if (typeof amount !== 'number' || isNaN(amount)) {
+    return `${safeCurrency} 0.00`;
+  }
   const locale = getBcp47Locale(language);
 
   const defaultOptions: Intl.NumberFormatOptions = {
     style: 'currency',
-    currency,
+    currency: safeCurrency,
     ...options,
   };
 
@@ -99,6 +103,70 @@ export function formatCurrency(
     return new Intl.NumberFormat(locale, defaultOptions).format(amount);
   } catch {
     return new Intl.NumberFormat('en-US', defaultOptions).format(amount);
+  }
+}
+
+/**
+ * Formats combined calendar date and time with optional explicit IANA timeZone.
+ */
+export function formatDateTime(
+  date: Date | string | number,
+  language: SupportedLanguage = 'en',
+  options?: Intl.DateTimeFormatOptions
+): string {
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d.getTime())) return '';
+  const locale = getBcp47Locale(language);
+  const defaultOptions: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    ...options,
+  };
+  try {
+    return new Intl.DateTimeFormat(locale, defaultOptions).format(d);
+  } catch {
+    return new Intl.DateTimeFormat('en-US', defaultOptions).format(d);
+  }
+}
+
+/**
+ * Formats a ratio (0..1, e.g. 0.85 -> 85%) or percentage respecting locale conventions.
+ */
+export function formatPercentage(
+  ratio: number,
+  language: SupportedLanguage = 'en',
+  options?: Intl.NumberFormatOptions
+): string {
+  if (typeof ratio !== 'number' || isNaN(ratio)) return '0%';
+  const locale = getBcp47Locale(language);
+  const defaultOptions: Intl.NumberFormatOptions = {
+    style: 'percent',
+    maximumFractionDigits: 1,
+    ...options,
+  };
+  try {
+    return new Intl.NumberFormat(locale, defaultOptions).format(ratio);
+  } catch {
+    return new Intl.NumberFormat('en-US', defaultOptions).format(ratio);
+  }
+}
+
+/**
+ * Selects CLDR plural category ('zero' | 'one' | 'two' | 'few' | 'many' | 'other')
+ * using standard Intl.PluralRules for full Arabic, English, Hindi, Telugu, CJK support.
+ */
+export function selectPluralCategory(
+  count: number,
+  language: SupportedLanguage = 'en'
+): Intl.LDMLPluralRule {
+  const locale = getBcp47Locale(language);
+  try {
+    return new Intl.PluralRules(locale).select(count);
+  } catch {
+    return new Intl.PluralRules('en-US').select(count);
   }
 }
 

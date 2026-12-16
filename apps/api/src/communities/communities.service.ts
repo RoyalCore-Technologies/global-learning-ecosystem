@@ -5,8 +5,11 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { SafetyPolicyService } from '../safety/safety-policy.service.js';
 import type { CommunityQueryDto } from './dto/community-query.dto.js';
 import type { CreateCommunityDto } from './dto/create-community.dto.js';
 import type { UpdateCommunityDto } from './dto/update-community.dto.js';
@@ -17,7 +20,10 @@ import type { Community, CommunityMember, CommunityRole, UserRole } from '@platf
 export class CommunitiesService {
   private readonly logger = new Logger(CommunitiesService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
+  ) {}
 
   private generateSlug(name: string): string {
     const baseSlug = name
@@ -90,7 +96,7 @@ export class CommunitiesService {
     }
 
     if (query.search) {
-      const searchTerms = query.search.trim().replace(/[^\w\s]/g, '');
+      const searchTerms = query.search.trim().replace(/[^\p{L}\p{M}\p{N}\s-]/gu, '').trim();
       if (searchTerms) {
         q = q.or(`name.ilike.%${searchTerms}%,description.ilike.%${searchTerms}%`);
       }
@@ -179,6 +185,10 @@ export class CommunitiesService {
    * Creates a new community. The creator is automatically added as LEAD member.
    */
   async createCommunity(creatorId: string, dto: CreateCommunityDto): Promise<Community> {
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(creatorId, 'CREATE_POST');
+    }
+
     const client = this.databaseService.getClient();
 
     const slug = dto.slug?.trim() || this.generateSlug(dto.name);
@@ -325,6 +335,12 @@ export class CommunitiesService {
 
     if (fetchError || !community) {
       throw new NotFoundException(`Community with ID '${communityId}' not found.`);
+    }
+
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(userId, 'JOIN_COMMUNITY', {
+        targetUserId: community.creator_id,
+      });
     }
 
     // Check existing membership

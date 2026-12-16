@@ -4,48 +4,42 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
+import { Pagination } from '@/components/ui/pagination';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
+import { useAuth } from '@/lib/auth/auth-context';
+import { useI18n } from '@/lib/i18n/context';
 import { apiClient, ApiError } from '@/lib/api-client';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Community, CreatorChannel } from '@platform/types';
 import {
   Users,
   PlusCircle,
-  MessageSquare,
   Search,
   Lock,
   Globe,
   Radio,
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  Shield,
-  CheckCircle2,
-  Tv,
+  Sparkles,
 } from 'lucide-react';
 
 export default function CommunitiesPage() {
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<{ id: string; role: string; name: string } | null>(null);
+  const { user } = useAuth();
+  const { t, formatNumber } = useI18n();
 
-  // View Mode: Communities vs Creator Channels
   const [activeTab, setActiveTab] = useState<'COMMUNITIES' | 'CHANNELS'>('COMMUNITIES');
 
-  // Communities State
   const [communities, setCommunities] = useState<Community[]>([]);
   const [isLoadingCommunities, setIsLoadingCommunities] = useState(true);
   const [communitiesError, setCommunitiesError] = useState<string | null>(null);
 
-  // Channels State
   const [channels, setChannels] = useState<CreatorChannel[]>([]);
   const [isLoadingChannels, setIsLoadingChannels] = useState(false);
   const [channelsError, setChannelsError] = useState<string | null>(null);
 
-  // Filters & Search
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [privacyFilter, setPrivacyFilter] = useState<'ALL' | 'PUBLIC' | 'PRIVATE'>('ALL');
@@ -53,7 +47,6 @@ export default function CommunitiesPage() {
   const [total, setTotal] = useState(0);
   const limit = 8;
 
-  // Create Community Modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newCommName, setNewCommName] = useState('');
   const [newCommSlug, setNewCommSlug] = useState('');
@@ -62,28 +55,6 @@ export default function CommunitiesPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Check auth status
-  useEffect(() => {
-    async function checkUser() {
-      try {
-        const supabase = getSupabaseBrowserClient();
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user) {
-          const profileRes = await apiClient<{ role: string; display_name: string }>('profiles/me');
-          setCurrentUser({
-            id: session.user.id,
-            role: profileRes.data?.role || 'STUDENT',
-            name: profileRes.data?.display_name || session.user.email?.split('@')[0] || 'User',
-          });
-        }
-      } catch {
-        setCurrentUser(null);
-      }
-    }
-    checkUser();
-  }, []);
-
-  // Debounce search
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(search.trim());
@@ -92,7 +63,6 @@ export default function CommunitiesPage() {
     return () => clearTimeout(handler);
   }, [search]);
 
-  // Fetch Communities
   const fetchCommunities = useCallback(async () => {
     setIsLoadingCommunities(true);
     setCommunitiesError(null);
@@ -111,7 +81,9 @@ export default function CommunitiesPage() {
     }
 
     try {
-      const res = await apiClient<Community[]>(`communities?${params.toString()}`) as Awaited<ReturnType<typeof apiClient<Community[]>>> & { total?: number };
+      const res = (await apiClient<Community[]>(`communities?${params.toString()}`)) as Awaited<
+        ReturnType<typeof apiClient<Community[]>>
+      > & { total?: number };
       if (res.success && Array.isArray(res.data)) {
         setCommunities(res.data);
         setTotal(res.total ?? res.data.length);
@@ -127,7 +99,6 @@ export default function CommunitiesPage() {
     }
   }, [page, limit, debouncedSearch, privacyFilter]);
 
-  // Fetch Channels
   const fetchChannels = useCallback(async () => {
     setIsLoadingChannels(true);
     setChannelsError(null);
@@ -140,7 +111,9 @@ export default function CommunitiesPage() {
     }
 
     try {
-      const res = await apiClient<CreatorChannel[]>(`channels?${params.toString()}`) as Awaited<ReturnType<typeof apiClient<CreatorChannel[]>>> & { total?: number };
+      const res = (await apiClient<CreatorChannel[]>(`channels?${params.toString()}`)) as Awaited<
+        ReturnType<typeof apiClient<CreatorChannel[]>>
+      > & { total?: number };
       if (res.success && Array.isArray(res.data)) {
         setChannels(res.data);
         setTotal(res.total ?? res.data.length);
@@ -158,16 +131,15 @@ export default function CommunitiesPage() {
 
   useEffect(() => {
     if (activeTab === 'COMMUNITIES') {
-      fetchCommunities();
+      void fetchCommunities();
     } else {
-      fetchChannels();
+      void fetchChannels();
     }
   }, [activeTab, fetchCommunities, fetchChannels]);
 
-  // Handle Community Creation
   const handleCreateCommunity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser) {
+    if (!user) {
       router.push('/auth/login?next=/communities');
       return;
     }
@@ -206,22 +178,22 @@ export default function CommunitiesPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-6xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-surface-border/60">
+      <div className="space-y-6 max-w-6xl mx-auto pb-16">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-surface-border">
           <div>
-            <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <Users className="w-6 h-6 text-brand-cyan-400" /> Academic Communities &amp; Channels
+            <h1 className="text-2xl font-bold text-foreground tracking-tight flex items-center gap-2">
+              <Users className="w-6 h-6 text-brand-cyan-600 dark:text-brand-cyan-400" />
+              {t('communities.title')}
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
-              Domain-specific study groups and broadcast academies dedicated to deep technical inquiry.
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('communities.subtitle')}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
-              variant={activeTab === 'COMMUNITIES' ? 'primary' : 'ghost'}
+              variant={activeTab === 'COMMUNITIES' ? 'primary' : 'outline'}
               onClick={() => {
                 setActiveTab('COMMUNITIES');
                 setPage(1);
@@ -232,7 +204,7 @@ export default function CommunitiesPage() {
             </Button>
             <Button
               size="sm"
-              variant={activeTab === 'CHANNELS' ? 'primary' : 'ghost'}
+              variant={activeTab === 'CHANNELS' ? 'primary' : 'outline'}
               onClick={() => {
                 setActiveTab('CHANNELS');
                 setPage(1);
@@ -241,86 +213,82 @@ export default function CommunitiesPage() {
             >
               Broadcast Channels
             </Button>
-            <Button
+              <Button
               size="sm"
               variant="secondary"
-              leftIcon={<PlusCircle className="w-3.5 h-3.5" />}
+              leftIcon={<PlusCircle className="w-3.5 h-3.5 text-primary" />}
               onClick={() => {
-                if (!currentUser) {
+                if (!user) {
                   router.push('/auth/login?next=/communities');
                 } else {
                   setIsCreateModalOpen(true);
                 }
               }}
             >
-              New Circle
+              {t('communities.createBtn')}
             </Button>
+            <Link href="/communities/create">
+              <Button size="sm" variant="outline" leftIcon={<Sparkles className="w-3.5 h-3.5 text-primary" />}>
+                Full Wizard
+              </Button>
+            </Link>
           </div>
         </div>
 
-        {/* Filters and Search Bar */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-surface-card border border-surface-border/80 p-3 rounded-xl">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-surface-card border border-surface-border p-3 rounded-xl">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-muted-foreground absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder={activeTab === 'COMMUNITIES' ? 'Search study circles by title or topics...' : 'Search creator channels...'}
+              aria-label={t('communities.searchPlaceholder')}
+              placeholder={
+                activeTab === 'COMMUNITIES'
+                  ? t('communities.searchPlaceholder')
+                  : t('communities.searchPlaceholder')
+              }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white placeholder-slate-500 focus:outline-none focus:border-brand-cyan-500 transition-colors"
+              className="w-full ps-9 pe-4 py-2 text-xs bg-surface-elevated border border-surface-border rounded-lg text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors"
             />
           </div>
 
           {activeTab === 'COMMUNITIES' && (
-            <div className="flex items-center gap-1.5 self-end sm:self-auto">
-              <span className="text-[11px] text-slate-400 font-medium mr-1">Privacy:</span>
-              <button
-                type="button"
-                onClick={() => { setPrivacyFilter('ALL'); setPage(1); }}
-                className={`text-[11px] px-2.5 py-1 rounded-md transition-all ${
-                  privacyFilter === 'ALL'
-                    ? 'bg-brand-cyan-500/20 text-brand-cyan-300 font-medium border border-brand-cyan-500/40'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => { setPrivacyFilter('PUBLIC'); setPage(1); }}
-                className={`text-[11px] px-2.5 py-1 rounded-md transition-all ${
-                  privacyFilter === 'PUBLIC'
-                    ? 'bg-brand-cyan-500/20 text-brand-cyan-300 font-medium border border-brand-cyan-500/40'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Public
-              </button>
-              {currentUser && (
+            <div className="flex flex-wrap items-center gap-1.5 self-end sm:self-auto">
+              <span className="text-[11px] text-muted-foreground font-medium me-1">Privacy:</span>
+              {(
+                [
+                  { id: 'ALL', label: 'All' },
+                  { id: 'PUBLIC', label: 'Public' },
+                  ...(user ? [{ id: 'PRIVATE', label: 'My Private Circles' }] : []),
+                ] as const
+              ).map((opt) => (
                 <button
+                  key={opt.id}
                   type="button"
-                  onClick={() => { setPrivacyFilter('PRIVATE'); setPage(1); }}
+                  onClick={() => {
+                    setPrivacyFilter(opt.id as typeof privacyFilter);
+                    setPage(1);
+                  }}
                   className={`text-[11px] px-2.5 py-1 rounded-md transition-all ${
-                    privacyFilter === 'PRIVATE'
-                      ? 'bg-brand-cyan-500/20 text-brand-cyan-300 font-medium border border-brand-cyan-500/40'
-                      : 'text-slate-400 hover:text-white'
+                    privacyFilter === opt.id
+                      ? 'bg-primary text-primary-foreground font-semibold'
+                      : 'text-foreground-secondary hover:text-foreground hover:bg-surface-subtle'
                   }`}
                 >
-                  My Private Circles
+                  {opt.label}
                 </button>
-              )}
+              ))}
             </div>
           )}
         </div>
 
-        {/* Content Section: Communities */}
         {activeTab === 'COMMUNITIES' && (
           <div>
             {isLoadingCommunities ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {[1, 2, 3, 4].map((i) => (
-                  <Card key={i} className="border-surface-border">
-                    <CardHeader className="space-y-2">
+                  <Card key={i}>
+                    <CardHeader className="space-y-2 border-b-0">
                       <div className="flex items-center justify-between">
                         <Skeleton className="w-8 h-8 rounded-lg" />
                         <Skeleton className="w-16 h-4" />
@@ -346,9 +314,9 @@ export default function CommunitiesPage() {
                     ? `No communities matching "${debouncedSearch}". Try broadening your query.`
                     : 'Be the first to establish a collaborative academic study circle.'
                 }
-                actionLabel={currentUser ? 'Create Study Circle' : 'Sign in to Create'}
+                actionLabel={user ? 'Create Study Circle' : 'Sign in to Create'}
                 onAction={() => {
-                  if (currentUser) setIsCreateModalOpen(true);
+                  if (user) setIsCreateModalOpen(true);
                   else router.push('/auth/login?next=/communities');
                 }}
               />
@@ -357,38 +325,50 @@ export default function CommunitiesPage() {
                 {communities.map((c) => (
                   <Card
                     key={c.id}
-                    className="border-surface-border hover:border-brand-cyan-500/40 transition-all flex flex-col justify-between"
+                    className="hover:border-primary/40 transition-all flex flex-col justify-between"
                   >
-                    <CardHeader className="pb-3">
+                    <CardHeader className="pb-3 border-b-0">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="p-2.5 rounded-xl bg-brand-cyan-950/40 border border-brand-cyan-500/30 text-brand-cyan-400">
-                          {c.is_private ? <Lock className="w-4 h-4 text-amber-400" /> : <Globe className="w-4 h-4" />}
+                        <div className="p-2.5 rounded-xl bg-cyan-50 border border-cyan-200 text-brand-cyan-600 dark:bg-cyan-950/40 dark:border-cyan-500/30 dark:text-brand-cyan-400">
+                          {c.is_private ? (
+                            <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                          ) : (
+                            <Globe className="w-4 h-4" />
+                          )}
                         </div>
                         <div className="flex items-center gap-1.5">
                           {c.is_private ? (
-                            <Badge variant="warning" className="text-[10px]">Private</Badge>
+                            <Badge variant="warning" className="text-[10px]">
+                              {t('communities.privateBadge')}
+                            </Badge>
                           ) : (
-                            <Badge variant="secondary" className="text-[10px]">Public</Badge>
+                            <Badge variant="secondary" className="text-[10px]">
+                              Public
+                            </Badge>
                           )}
-                          <span className="text-xs text-slate-400 font-medium">
-                            {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
+                          <span className="text-xs text-muted-foreground font-medium">
+                            {formatNumber(c.member_count ?? 0)} {c.member_count === 1 ? 'member' : 'members'}
                           </span>
                         </div>
                       </div>
-                      <CardTitle className="text-base text-white pt-2 leading-snug">
+                      <CardTitle dir="auto" className="text-base text-foreground pt-2 leading-snug">
                         {c.name}
                       </CardTitle>
-                      <CardDescription className="text-xs text-slate-400 leading-relaxed line-clamp-2">
+                      <CardDescription dir="auto" className="text-xs leading-relaxed line-clamp-2">
                         {c.description || 'Dedicated academic inquiry group.'}
                       </CardDescription>
                     </CardHeader>
 
-                    <CardFooter className="pt-3 border-t border-surface-border/60 flex items-center justify-between">
-                      <div className="text-[11px] text-slate-400">
+                    <CardFooter className="pt-3 flex items-center justify-between">
+                      <div className="text-[11px] text-muted-foreground">
                         {c.creator ? `By ${c.creator.display_name}` : 'Community Lead'}
                       </div>
                       <Link href={`/communities/${c.slug}`}>
-                        <Button size="sm" variant="ghost" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          rightIcon={<ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />}
+                        >
                           Explore Circle
                         </Button>
                       </Link>
@@ -400,14 +380,13 @@ export default function CommunitiesPage() {
           </div>
         )}
 
-        {/* Content Section: Creator Channels */}
         {activeTab === 'CHANNELS' && (
           <div>
             {isLoadingChannels ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {[1, 2, 3, 4].map((i) => (
-                  <Card key={i} className="border-surface-border">
-                    <CardHeader className="space-y-2">
+                  <Card key={i}>
+                    <CardHeader className="space-y-2 border-b-0">
                       <Skeleton className="w-8 h-8 rounded-lg" />
                       <Skeleton className="w-1/2 h-5" />
                       <Skeleton className="w-full h-10" />
@@ -432,36 +411,43 @@ export default function CommunitiesPage() {
                 {channels.map((ch) => (
                   <Card
                     key={ch.id}
-                    className="border-surface-border hover:border-brand-cyan-500/40 transition-all flex flex-col justify-between"
+                    className="hover:border-primary/40 transition-all flex flex-col justify-between"
                   >
-                    <CardHeader className="pb-3">
+                    <CardHeader className="pb-3 border-b-0">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/30 text-purple-400">
+                        <div className="p-2.5 rounded-xl bg-violet-50 border border-violet-200 text-brand-violet-600 dark:bg-purple-950/40 dark:border-purple-500/30 dark:text-purple-400">
                           <Radio className="w-4 h-4" />
                         </div>
                         <div className="flex items-center gap-1.5">
                           {ch.is_verified && (
-                            <Badge variant="success" className="text-[10px]">Verified Channel</Badge>
+                            <Badge variant="success" className="text-[10px]">
+                              Verified Channel
+                            </Badge>
                           )}
-                          <span className="text-xs text-slate-400 font-medium">
-                            {ch.subscriber_count} {ch.subscriber_count === 1 ? 'subscriber' : 'subscribers'}
+                          <span className="text-xs text-muted-foreground font-medium">
+                            {ch.subscriber_count}{' '}
+                            {ch.subscriber_count === 1 ? 'subscriber' : 'subscribers'}
                           </span>
                         </div>
                       </div>
-                      <CardTitle className="text-base text-white pt-2 leading-snug">
+                      <CardTitle className="text-base text-foreground pt-2 leading-snug">
                         {ch.name}
                       </CardTitle>
-                      <CardDescription className="text-xs text-slate-400 leading-relaxed line-clamp-2">
+                      <CardDescription className="text-xs leading-relaxed line-clamp-2">
                         {ch.description || 'Official technical broadcast channel.'}
                       </CardDescription>
                     </CardHeader>
 
-                    <CardFooter className="pt-3 border-t border-surface-border/60 flex items-center justify-between">
-                      <div className="text-[11px] text-slate-400">
+                    <CardFooter className="pt-3 flex items-center justify-between">
+                      <div className="text-[11px] text-muted-foreground">
                         {ch.owner ? `Owner: ${ch.owner.display_name}` : 'Broadcaster'}
                       </div>
                       <Link href={`/creator?channel=${ch.slug}`}>
-                        <Button size="sm" variant="ghost" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          rightIcon={<ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />}
+                        >
                           View Channel
                         </Button>
                       </Link>
@@ -473,37 +459,16 @@ export default function CommunitiesPage() {
           </div>
         )}
 
-        {/* Pagination Bar */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between pt-4 border-t border-surface-border/60 text-xs text-slate-400">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-surface-border text-xs text-muted-foreground">
             <div>
-              Showing page <span className="text-white font-medium">{page}</span> of{' '}
-              <span className="text-white font-medium">{totalPages}</span> ({total} total)
+              Showing page <span className="text-foreground font-semibold">{page}</span> of{' '}
+              <span className="text-foreground font-semibold">{totalPages}</span> ({total} total)
             </div>
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                leftIcon={<ChevronLeft className="w-3.5 h-3.5" />}
-              >
-                Previous
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
-              >
-                Next
-              </Button>
-            </div>
+            <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
           </div>
         )}
 
-        {/* Create Community Dialog */}
         <Dialog
           isOpen={isCreateModalOpen}
           onClose={() => setIsCreateModalOpen(false)}
@@ -513,13 +478,19 @@ export default function CommunitiesPage() {
         >
           <form onSubmit={handleCreateCommunity} className="space-y-4 pt-2">
             {createError && (
-              <div className="p-3 bg-red-950/40 border border-red-500/30 text-red-300 text-xs rounded-lg">
+              <div
+                role="alert"
+                className="p-3 bg-rose-50 border border-rose-200 text-rose-800 dark:bg-red-950/40 dark:border-red-500/30 dark:text-red-300 text-xs rounded-xl"
+              >
                 {createError}
               </div>
             )}
 
             <div>
-              <label htmlFor="comm-name" className="block text-xs font-medium text-slate-300 mb-1">
+              <label
+                htmlFor="comm-name"
+                className="block text-xs font-semibold text-foreground-secondary mb-1"
+              >
                 Circle Name *
               </label>
               <input
@@ -531,12 +502,15 @@ export default function CommunitiesPage() {
                 placeholder="e.g. Distributed Consensus Systems"
                 value={newCommName}
                 onChange={(e) => setNewCommName(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500"
+                className="w-full px-3 py-2 text-xs bg-surface-card border border-surface-border rounded-xl text-foreground focus:outline-none focus:border-primary"
               />
             </div>
 
             <div>
-              <label htmlFor="comm-slug" className="block text-xs font-medium text-slate-300 mb-1">
+              <label
+                htmlFor="comm-slug"
+                className="block text-xs font-semibold text-foreground-secondary mb-1"
+              >
                 Slug (Optional)
               </label>
               <input
@@ -544,13 +518,18 @@ export default function CommunitiesPage() {
                 type="text"
                 placeholder="distributed-consensus-systems"
                 value={newCommSlug}
-                onChange={(e) => setNewCommSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500"
+                onChange={(e) =>
+                  setNewCommSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))
+                }
+                className="w-full px-3 py-2 text-xs bg-surface-card border border-surface-border rounded-xl text-foreground font-mono focus:outline-none focus:border-primary"
               />
             </div>
 
             <div>
-              <label htmlFor="comm-desc" className="block text-xs font-medium text-slate-300 mb-1">
+              <label
+                htmlFor="comm-desc"
+                className="block text-xs font-semibold text-foreground-secondary mb-1"
+              >
                 Description
               </label>
               <textarea
@@ -560,7 +539,7 @@ export default function CommunitiesPage() {
                 placeholder="Core focus areas, paper discussions, and community standards..."
                 value={newCommDesc}
                 onChange={(e) => setNewCommDesc(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500 resize-none"
+                className="w-full px-3 py-2 text-xs bg-surface-card border border-surface-border rounded-xl text-foreground focus:outline-none focus:border-primary resize-none"
               />
             </div>
 
@@ -570,9 +549,12 @@ export default function CommunitiesPage() {
                 type="checkbox"
                 checked={newCommIsPrivate}
                 onChange={(e) => setNewCommIsPrivate(e.target.checked)}
-                className="rounded border-surface-border bg-surface-subtle text-brand-cyan-500 focus:ring-0"
+                className="rounded border-surface-border text-primary focus:ring-primary"
               />
-              <label htmlFor="comm-private" className="text-xs text-slate-300 cursor-pointer">
+              <label
+                htmlFor="comm-private"
+                className="text-xs text-foreground-secondary cursor-pointer"
+              >
                 Make this a private circle (invitation/approval required to view discussions)
               </label>
             </div>
@@ -586,12 +568,7 @@ export default function CommunitiesPage() {
               >
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                isLoading={isSubmitting}
-              >
+              <Button type="submit" variant="primary" size="sm" isLoading={isSubmitting}>
                 Create Circle
               </Button>
             </div>

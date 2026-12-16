@@ -5,8 +5,10 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { CreatorEligibilityService } from '../creator-eligibility/creator-eligibility.service.js';
 import type { CourseQueryDto } from './dto/course-query.dto.js';
 import type { CreateCourseDto } from './dto/create-course.dto.js';
 import type { UpdateCourseDto } from './dto/update-course.dto.js';
@@ -26,7 +28,10 @@ import type {
 export class CoursesService {
   private readonly logger = new Logger(CoursesService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+    @Optional() private readonly creatorEligibilityService?: CreatorEligibilityService
+  ) {}
 
   /**
    * Helper to validate UUID format.
@@ -186,8 +191,11 @@ export class CoursesService {
     }
 
     if (query.search?.trim()) {
-      const term = `%${query.search.trim()}%`;
-      coursesQuery = coursesQuery.or(`title.ilike.${term},summary.ilike.${term}`);
+      const sanitized = query.search.trim().replace(/[^\p{L}\p{M}\p{N}\s-]/gu, '').trim();
+      if (sanitized) {
+        const term = `%${sanitized}%`;
+        coursesQuery = coursesQuery.or(`title.ilike.${term},summary.ilike.${term}`);
+      }
     }
 
     // Default order by enrolled_count DESC, created_at DESC
@@ -374,6 +382,20 @@ export class CoursesService {
   async createCourse(instructorId: string, dto: CreateCourseDto): Promise<Course> {
     const client = this.databaseService.getClient();
 
+    const tier = dto.tier || 'FREE';
+    const priceCents = dto.price_cents || 0;
+    if (tier === 'FREE' && priceCents > 0) {
+      throw new BadRequestException('FREE courses cannot specify a positive price_cents amount.');
+    }
+
+    if (this.creatorEligibilityService) {
+      if (tier === 'PREMIUM' || priceCents > 0) {
+        await this.creatorEligibilityService.assertCanAuthorPaidCourse(instructorId);
+      } else {
+        await this.creatorEligibilityService.assertCanAuthorEducationalContent(instructorId);
+      }
+    }
+
     const rawSlug = dto.slug?.trim()
       ? dto.slug
           .trim()
@@ -420,6 +442,37 @@ export class CoursesService {
   }
 
   /**
+   * Helper verifying caller ownership OR active DB-backed ADMIN authority,
+   * while rejecting banned/tombstoned/unconsented creators on non-admin mutations.
+   */
+  private async assertCourseMutationAuthorized(
+    courseInstructorId: string,
+    callerId: string,
+    isAdminJwtFlag: boolean,
+    deniedMessage: string,
+    options?: { enforceAuthoringEligibility?: boolean }
+  ): Promise<boolean> {
+    const isVerifiedAdmin =
+      isAdminJwtFlag && this.creatorEligibilityService?.isActiveAdminInDb
+        ? await this.creatorEligibilityService.isActiveAdminInDb(callerId)
+        : !this.creatorEligibilityService && isAdminJwtFlag;
+
+    if (courseInstructorId !== callerId && !isVerifiedAdmin) {
+      throw new ForbiddenException(deniedMessage);
+    }
+
+    if (
+      options?.enforceAuthoringEligibility &&
+      !isVerifiedAdmin &&
+      this.creatorEligibilityService?.assertCanAuthorEducationalContent
+    ) {
+      await this.creatorEligibilityService.assertCanAuthorEducationalContent(courseInstructorId);
+    }
+
+    return isVerifiedAdmin;
+  }
+
+  /**
    * 4. Update an existing course with ownership enforcement.
    */
   async updateCourse(
@@ -432,7 +485,7 @@ export class CoursesService {
 
     const { data: course } = await client
       .from('courses')
-      .select('id, instructor_id')
+      .select('id, instructor_id, tier, price_cents')
       .eq('id', courseId)
       .maybeSingle();
 
@@ -440,8 +493,26 @@ export class CoursesService {
       throw new NotFoundException('Course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to modify this course.');
+    const verifiedAdmin = await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to modify this course.',
+      { enforceAuthoringEligibility: true }
+    );
+
+    const resultingTier = dto.tier ?? (course.tier as string | undefined) ?? 'FREE';
+    const resultingPriceCents = dto.price_cents ?? (course.price_cents as number | undefined) ?? 0;
+    if (resultingTier === 'FREE' && resultingPriceCents > 0) {
+      throw new BadRequestException('FREE courses cannot specify a positive price_cents amount.');
+    }
+
+    if (
+      this.creatorEligibilityService &&
+      (resultingTier === 'PREMIUM' || resultingPriceCents > 0) &&
+      !(verifiedAdmin && dto.tier === undefined && dto.price_cents === undefined)
+    ) {
+      await this.creatorEligibilityService.assertCanAuthorPaidCourse(course.instructor_id);
     }
 
     const updatePayload: Record<string, unknown> = {
@@ -496,9 +567,13 @@ export class CoursesService {
       throw new NotFoundException('Course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to delete this course.');
-    }
+    await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to delete this course.',
+      { enforceAuthoringEligibility: true }
+    );
 
     const { error } = await client.from('courses').delete().eq('id', courseId);
 
@@ -529,9 +604,13 @@ export class CoursesService {
       throw new NotFoundException('Course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to add modules to this course.');
-    }
+    await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to add modules to this course.',
+      { enforceAuthoringEligibility: true }
+    );
 
     let orderIndex = dto.order_index;
     if (!orderIndex) {
@@ -595,9 +674,13 @@ export class CoursesService {
       throw new NotFoundException('Parent course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to modify this module.');
-    }
+    await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to modify this module.',
+      { enforceAuthoringEligibility: true }
+    );
 
     const updatePayload: Record<string, unknown> = {};
     if (dto.title !== undefined) updatePayload.title = dto.title.trim();
@@ -644,9 +727,13 @@ export class CoursesService {
       throw new NotFoundException('Parent course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to delete this module.');
-    }
+    await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to delete this module.',
+      { enforceAuthoringEligibility: true }
+    );
 
     const { error } = await client.from('course_modules').delete().eq('id', moduleId);
 
@@ -687,9 +774,13 @@ export class CoursesService {
       throw new NotFoundException('Parent course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to add lessons to this module.');
-    }
+    await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to add lessons to this module.',
+      { enforceAuthoringEligibility: true }
+    );
 
     const slug = dto.slug?.trim() || this.generateSlug(dto.title);
 
@@ -773,9 +864,13 @@ export class CoursesService {
       throw new NotFoundException('Parent course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to modify this lesson.');
-    }
+    await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to modify this lesson.',
+      { enforceAuthoringEligibility: true }
+    );
 
     const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
@@ -843,9 +938,13 @@ export class CoursesService {
       throw new NotFoundException('Parent course not found.');
     }
 
-    if (course.instructor_id !== instructorId && !isAdmin) {
-      throw new ForbiddenException('You do not have permission to delete this lesson.');
-    }
+    await this.assertCourseMutationAuthorized(
+      course.instructor_id,
+      instructorId,
+      isAdmin,
+      'You do not have permission to delete this lesson.',
+      { enforceAuthoringEligibility: true }
+    );
 
     const { error } = await client.from('lessons').delete().eq('id', lessonId);
 

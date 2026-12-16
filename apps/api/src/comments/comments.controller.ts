@@ -15,6 +15,7 @@ import { CommentsService } from './comments.service.js';
 import { CreateCommentDto } from './dto/create-comment.dto.js';
 import { UpdateCommentDto } from './dto/update-comment.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
 import { UserRole } from '@platform/types';
@@ -25,10 +26,14 @@ export class CommentsController {
   constructor(private readonly commentsService: CommentsService) {}
 
   @Get('posts/:postId/comments')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get all discussion comments for a post in hierarchical tree order' })
   @ApiResponse({ status: 200, description: 'Comments tree retrieved successfully' })
-  async getPostComments(@Param('postId') postId: string) {
-    const comments = await this.commentsService.getPostComments(postId);
+  async getPostComments(
+    @Param('postId') postId: string,
+    @CurrentUser() user?: AuthenticatedUser
+  ) {
+    const comments = await this.commentsService.getPostComments(postId, user?.id);
     return {
       success: true,
       data: comments,

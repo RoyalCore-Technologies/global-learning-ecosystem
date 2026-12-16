@@ -1,38 +1,33 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+} from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/feedback';
 import { createCheckoutSession, getMyEntitlements, formatMonetaryAmount } from '@/lib/monetization';
 import { useI18n } from '@/lib/i18n';
 import { isSafeCheckoutUrl } from '@/lib/security/redirect';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import { useAuth } from '@/lib/auth/auth-context';
 import type {
   SubscriptionTier,
   PaymentProvider,
   UserEntitlement,
 } from '@platform/types';
-import { TIER_PRICING_CENTS, TIER_ENTITLEMENT_FEATURES } from '@platform/types';
-import {
-  Sparkles,
-  Check,
-  Shield,
-  CreditCard,
-  Building,
-  GraduationCap,
-  Video,
-  ArrowRight,
-  AlertCircle,
-  HelpCircle,
-} from 'lucide-react';
+import { TIER_PRICING_CENTS } from '@platform/types';
+import { Sparkles, Check, Shield, AlertCircle } from 'lucide-react';
 
 interface PricingPlan {
-  tier: SubscriptionTier;
+  tier: SubscriptionTier | 'FREE';
   name: string;
   priceFormatted: string;
   cadence: string;
@@ -45,8 +40,10 @@ interface PricingPlan {
 export default function PricingPage() {
   const router = useRouter();
   const { language, t } = useI18n();
+  const { isAuthenticated } = useAuth();
+
   const [currentEntitlement, setCurrentEntitlement] = useState<UserEntitlement | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [loadingEntitlement, setLoadingEntitlement] = useState(true);
   const [selectedPlan, setSelectedPlan] = useState<PricingPlan | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>('STRIPE');
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
@@ -54,32 +51,44 @@ export default function PricingPage() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   useEffect(() => {
-    async function checkAuthAndEntitlements() {
+    let active = true;
+    async function loadEntitlements() {
+      if (!isAuthenticated) {
+        if (active) setLoadingEntitlement(false);
+        return;
+      }
+      setLoadingEntitlement(true);
       try {
-        const supabase = getSupabaseBrowserClient();
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-
-        if (session?.user) {
-          setIsAuthenticated(true);
-          try {
-            const entRes = await getMyEntitlements();
-            if (entRes.success && entRes.data) {
-              setCurrentEntitlement(entRes.data);
-            }
-          } catch {
-            // Guest or entitlement fetch failed
-          }
+        const entRes = await getMyEntitlements();
+        if (active && entRes.success && entRes.data) {
+          setCurrentEntitlement(entRes.data);
         }
       } catch {
-        // Not authenticated
+        // Guest or entitlement unavailable
+      } finally {
+        if (active) setLoadingEntitlement(false);
       }
     }
-    checkAuthAndEntitlements();
-  }, []);
+    void loadEntitlements();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   const plans: PricingPlan[] = [
+    {
+      tier: 'FREE',
+      name: 'Open Scholar',
+      priceFormatted: formatMonetaryAmount(0, 'USD', language),
+      cadence: t('pricing.perMonth'),
+      description: 'Essential access to peer-reviewed discussions, communities, and open courses.',
+      features: [
+        'Full access to public Knowledge Feed & notes',
+        'Enroll in Free foundational courses',
+        'Join open subject circles & communities',
+        'Standard AI Socratic inquiry limits',
+      ],
+    },
     {
       tier: 'PRO_LEARNER',
       name: t('pricing.proLearnerTitle'),
@@ -91,9 +100,9 @@ export default function PricingPage() {
       features: [
         'Unlimited access to Pro course tracks & lectures',
         'AI Learning Companion with real-time reasoning',
-        'Interactive code playgrounds & formal verifiers',
-        'Offline PDF lecture monographs and slides',
-        'Peer discussion & solution review community access',
+        'SM-2 adaptive review diagnostics & assessments',
+        'Offline lecture monographs and slides',
+        'Peer discussion & solution review access',
       ],
     },
     {
@@ -118,25 +127,30 @@ export default function PricingPage() {
       description: t('pricing.enterpriseDesc'),
       features: [
         'Everything in Creator Pro',
-        'Full unlimited platform access across all tracks',
+        'Full platform access across institutional cohorts',
         'SAML 2.0 / Single Sign-On (SSO) integration',
-        'Dedicated compute instances for AI models',
+        'Dedicated compute quotas for AI models',
         'SLA-backed priority academic support',
       ],
     },
   ];
 
   const handleSelectTier = (plan: PricingPlan) => {
+    if (plan.tier === 'FREE') {
+      router.push(isAuthenticated ? '/dashboard' : '/auth/register');
+      return;
+    }
     if (!isAuthenticated) {
-      router.push(`/auth/login?next=${encodeURIComponent('/pricing')}&message=Please sign in to select a membership tier`);
+      router.push(`/auth/login?next=${encodeURIComponent('/pricing')}`);
       return;
     }
     setSelectedPlan(plan);
+    setCheckoutError(null);
     setIsCheckoutModalOpen(true);
   };
 
   const handleInitiateSubscriptionCheckout = async () => {
-    if (!selectedPlan) return;
+    if (!selectedPlan || selectedPlan.tier === 'FREE') return;
 
     setIsCreatingCheckout(true);
     setCheckoutError(null);
@@ -146,7 +160,6 @@ export default function PricingPage() {
       const successUrl = `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}&tier=${selectedPlan.tier}`;
       const cancelUrl = `${origin}/checkout/cancel?tier=${selectedPlan.tier}`;
 
-      // Server validates pricing and generates authorized checkout URL
       const res = await createCheckoutSession({
         tier: selectedPlan.tier,
         provider: selectedProvider,
@@ -159,13 +172,15 @@ export default function PricingPage() {
         if (isSafeCheckoutUrl(checkoutUrl)) {
           window.location.href = checkoutUrl;
         } else {
-          setCheckoutError('Security Error: Received untrusted payment checkout gateway destination.');
+          setCheckoutError('Security Error: Received untrusted payment checkout destination.');
         }
       } else {
         setCheckoutError('Failed to initialize subscription checkout. Please try again.');
       }
     } catch (err: unknown) {
-      setCheckoutError((err instanceof Error ? err.message : null) || 'Payment service unreachable. Please retry shortly.');
+      setCheckoutError(
+        (err instanceof Error ? err.message : null) || 'Payment service unreachable. Please retry shortly.'
+      );
     } finally {
       setIsCreatingCheckout(false);
     }
@@ -173,50 +188,56 @@ export default function PricingPage() {
 
   return (
     <AppShell>
-      <div className="space-y-12 max-w-6xl mx-auto pb-20">
-        {/* Header Banner */}
-        <div className="text-center space-y-4 max-w-3xl mx-auto pt-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-brand-indigo-500/30 bg-brand-indigo-950/40 text-brand-indigo-300 text-xs font-medium">
-            <Sparkles className="w-3.5 h-3.5 text-brand-indigo-400" />
+      <div className="space-y-10 max-w-6xl mx-auto pb-20">
+        <div className="text-center space-y-4 max-w-3xl mx-auto pt-4">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-blue-200 bg-blue-50 text-brand-700 dark:border-indigo-500/30 dark:bg-indigo-950/40 dark:text-indigo-300 text-xs font-semibold">
+            <Sparkles className="w-3.5 h-3.5" />
             <span>Learnova Academic Membership</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-foreground tracking-tight">
             {t('pricing.pageTitle')}
           </h1>
-          <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-foreground-secondary leading-relaxed">
             {t('pricing.pageSubtitle')}
           </p>
 
-          {currentEntitlement && currentEntitlement.status === 'ACTIVE' && (
-            <div className="p-3 bg-brand-indigo-950/50 border border-brand-indigo-500/40 rounded-xl text-xs text-brand-indigo-200 inline-flex items-center gap-2">
-              <Shield className="w-4 h-4 text-brand-indigo-400" />
-              <span>
-                {t('pricing.currentTier')}:{' '}
-                <strong className="text-white font-mono uppercase">{currentEntitlement.tier}</strong>
-              </span>
+          {loadingEntitlement ? (
+            <div className="flex justify-center">
+              <Skeleton className="h-8 w-48" />
             </div>
+          ) : (
+            currentEntitlement &&
+            currentEntitlement.status === 'ACTIVE' && (
+              <div className="px-4 py-2 bg-blue-50 border border-blue-200 text-brand-800 dark:bg-indigo-950/50 dark:border-indigo-500/40 dark:text-indigo-200 rounded-xl text-xs inline-flex items-center gap-2">
+                <Shield className="w-4 h-4 text-primary" />
+                <span>
+                  {t('pricing.currentTier')}:{' '}
+                  <strong className="font-mono uppercase">{currentEntitlement.tier}</strong>
+                </span>
+              </div>
+            )
           )}
         </div>
 
-        {/* Pricing Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 pt-2">
           {plans.map((plan) => {
-            const isCurrent = currentEntitlement?.tier === plan.tier && currentEntitlement.status === 'ACTIVE';
+            const isCurrent =
+              plan.tier !== 'FREE' &&
+              currentEntitlement?.tier === plan.tier &&
+              currentEntitlement.status === 'ACTIVE';
 
             return (
               <Card
                 key={plan.tier}
                 variant={plan.isPopular ? 'elevated' : 'default'}
                 className={`relative flex flex-col justify-between transition-all duration-200 ${
-                  plan.isPopular
-                    ? 'border-brand-indigo-500/70 shadow-lg shadow-brand-indigo-500/10'
-                    : 'border-surface-border'
+                  plan.isPopular ? 'border-primary shadow-md ring-1 ring-primary/20' : ''
                 }`}
               >
                 {plan.badge && (
                   <div className="absolute -top-3 start-1/2 -translate-x-1/2">
-                    <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-brand-indigo-600 text-white shadow-md">
+                    <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary text-primary-foreground shadow-sm whitespace-nowrap">
                       {plan.badge}
                     </span>
                   </div>
@@ -224,45 +245,49 @@ export default function PricingPage() {
 
                 <CardHeader className="space-y-3 pb-4">
                   <div className="space-y-1">
-                    <CardTitle className="text-lg font-bold text-white">{plan.name}</CardTitle>
-                    <CardDescription className="text-xs text-slate-400 min-h-[32px]">
+                    <CardTitle className="text-lg font-bold text-foreground">{plan.name}</CardTitle>
+                    <CardDescription className="text-xs min-h-[36px]">
                       {plan.description}
                     </CardDescription>
                   </div>
 
                   <div className="flex items-baseline gap-1 pt-2">
-                    <span className="text-3xl sm:text-4xl font-extrabold text-white font-mono">
+                    <span className="text-3xl font-extrabold text-foreground font-mono">
                       {plan.priceFormatted}
                     </span>
-                    <span className="text-xs text-slate-400 font-medium">{plan.cadence}</span>
+                    <span className="text-xs text-muted-foreground font-medium">{plan.cadence}</span>
                   </div>
                 </CardHeader>
 
                 <CardContent className="space-y-4 flex-1">
-                  <div className="pt-2 border-t border-surface-border/60">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3">
-                      Included Capabilities
-                    </p>
-                    <ul className="space-y-2.5 text-xs text-slate-300">
-                      {plan.features.map((feat) => (
-                        <li key={feat} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Included Capabilities
+                  </p>
+                  <ul className="space-y-2.5 text-xs text-foreground-secondary">
+                    {plan.features.map((feat) => (
+                      <li key={feat} className="flex items-start gap-2">
+                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </CardContent>
 
-                <CardFooter className="pt-4 border-t border-surface-border/60">
+                <CardFooter className="pt-4">
                   <Button
-                    variant={plan.isPopular ? 'primary' : 'secondary'}
+                    variant={plan.isPopular ? 'primary' : 'outline'}
                     size="md"
                     className="w-full"
                     disabled={isCurrent}
                     onClick={() => handleSelectTier(plan)}
                   >
-                    {isCurrent ? t('pricing.currentTier') : `${t('pricing.upgradePlan')} (${plan.name})`}
+                    {plan.tier === 'FREE'
+                      ? isAuthenticated
+                        ? 'Current Baseline'
+                        : 'Get Started Free'
+                      : isCurrent
+                      ? t('pricing.currentTier')
+                      : t('pricing.upgradePlan')}
                   </Button>
                 </CardFooter>
               </Card>
@@ -270,31 +295,29 @@ export default function PricingPage() {
           })}
         </div>
 
-        {/* Security & Guarantee Notice */}
-        <div className="p-6 rounded-2xl bg-surface-elevated/40 border border-surface-border flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+        <div className="p-6 rounded-2xl bg-surface-card border border-surface-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-muted-foreground">
           <div className="flex items-center gap-3">
-            <Shield className="w-6 h-6 text-emerald-400 shrink-0" />
+            <Shield className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <div>
-              <p className="font-semibold text-white text-sm">Enterprise-Grade Financial Security</p>
-              <p className="mt-0.5 text-slate-300">
-                {t('pricing.secureCheckoutNote')}
+              <p className="font-semibold text-foreground text-sm">
+                Server-Verified Financial Security
               </p>
+              <p className="mt-0.5 text-foreground-secondary">{t('pricing.secureCheckoutNote')}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="px-2.5 py-1 rounded bg-surface-subtle border border-surface-border font-mono text-[11px] text-slate-300">
-              Stripe Verified
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="px-2.5 py-1 rounded bg-surface-subtle border border-surface-border font-mono text-[11px] text-foreground-secondary">
+              Stripe
             </span>
-            <span className="px-2.5 py-1 rounded bg-surface-subtle border border-surface-border font-mono text-[11px] text-slate-300">
+            <span className="px-2.5 py-1 rounded bg-surface-subtle border border-surface-border font-mono text-[11px] text-foreground-secondary">
               Lemon Squeezy
             </span>
-            <span className="px-2.5 py-1 rounded bg-surface-subtle border border-surface-border font-mono text-[11px] text-slate-300">
-              Razorpay UPI
+            <span className="px-2.5 py-1 rounded bg-surface-subtle border border-surface-border font-mono text-[11px] text-foreground-secondary">
+              Razorpay
             </span>
           </div>
         </div>
 
-        {/* Checkout Modal Dialog */}
         {selectedPlan && (
           <Dialog
             isOpen={isCheckoutModalOpen}
@@ -305,74 +328,58 @@ export default function PricingPage() {
           >
             <div className="space-y-5 pt-2">
               {checkoutError && (
-                <div className="p-3 bg-red-950/40 border border-red-500/30 text-red-300 text-xs rounded-xl flex items-center gap-2">
+                <div
+                  role="alert"
+                  className="p-3 bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-500/30 dark:text-rose-300 text-xs rounded-xl flex items-center gap-2"
+                >
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{checkoutError}</span>
                 </div>
               )}
 
-              {/* Order Summary */}
-              <div className="p-4 rounded-xl bg-surface-subtle border border-surface-border space-y-2">
+              <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">{t('pricing.selectTier')}</span>
-                  <span className="font-semibold text-white">{selectedPlan.name}</span>
+                  <span className="text-muted-foreground">{t('pricing.selectTier')}</span>
+                  <span className="font-semibold text-foreground">{selectedPlan.name}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Billing Cadence</span>
-                  <span className="font-mono text-slate-300">Monthly auto-renew</span>
+                  <span className="text-muted-foreground">Billing Cadence</span>
+                  <span className="font-mono text-foreground-secondary">Monthly auto-renew</span>
                 </div>
                 <div className="pt-2 border-t border-surface-border flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-300">Total Due Today</span>
-                  <span className="text-lg font-bold text-white font-mono">
+                  <span className="text-xs font-medium text-foreground-secondary">Total Due Today</span>
+                  <span className="text-lg font-bold text-foreground font-mono">
                     {selectedPlan.priceFormatted}
                   </span>
                 </div>
               </div>
 
-              {/* Provider Selection */}
               <div className="space-y-2">
-                <label className="block text-xs font-medium text-slate-300">
+                <label className="block text-xs font-medium text-foreground-secondary">
                   {t('pricing.payWithProvider')}
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProvider('STRIPE')}
-                    className={`p-3 rounded-xl border text-center transition-all ${
-                      selectedProvider === 'STRIPE'
-                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
-                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">Stripe</div>
-                    <div className="text-[10px] text-slate-400">Credit / Debit Card</div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProvider('LEMON_SQUEEZY')}
-                    className={`p-3 rounded-xl border text-center transition-all ${
-                      selectedProvider === 'LEMON_SQUEEZY'
-                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
-                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">Lemon Squeezy</div>
-                    <div className="text-[10px] text-slate-400">Merchant of Record</div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProvider('RAZORPAY')}
-                    className={`p-3 rounded-xl border text-center transition-all ${
-                      selectedProvider === 'RAZORPAY'
-                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
-                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <div className="text-xs font-bold">Razorpay</div>
-                    <div className="text-[10px] text-slate-400">UPI &amp; NetBanking</div>
-                  </button>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'STRIPE', title: 'Stripe', sub: 'Credit / Debit Card' },
+                      { id: 'LEMON_SQUEEZY', title: 'Lemon Squeezy', sub: 'Merchant of Record' },
+                      { id: 'RAZORPAY', title: 'Razorpay', sub: 'UPI & NetBanking' },
+                    ] as const
+                  ).map((prov) => (
+                    <button
+                      key={prov.id}
+                      type="button"
+                      onClick={() => setSelectedProvider(prov.id)}
+                      className={`p-3 rounded-xl border text-center transition-all ${
+                        selectedProvider === prov.id
+                          ? 'bg-blue-50 border-primary text-foreground font-semibold dark:bg-indigo-950/50 dark:text-white'
+                          : 'bg-surface-elevated border-surface-border text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">{prov.title}</div>
+                      <div className="text-[10px] text-muted-foreground">{prov.sub}</div>
+                    </button>
+                  ))}
                 </div>
               </div>
 

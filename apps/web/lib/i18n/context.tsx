@@ -17,24 +17,42 @@ import type {
 } from '@platform/types';
 import {
   DEFAULT_LANGUAGE,
-  SUPPORTED_LANGUAGES,
   isSupportedLanguage,
   normalizeLanguageCode,
   getTextDirection,
   getLanguageOption,
 } from '@platform/types';
-import { translateKey } from './translations';
+import {
+  translateKey,
+  translatePlural,
+  translateApiError,
+  loadLocaleDictionary,
+} from './translations';
 import {
   formatDate as fmtDate,
   formatTime as fmtTime,
+  formatDateTime as fmtDateTime,
   formatNumber as fmtNumber,
   formatCurrency as fmtCurrency,
+  formatPercentage as fmtPercentage,
   formatRelativeTime as fmtRelativeTime,
 } from './formatters';
 import { apiClient } from '../api-client';
-import { getSupabaseBrowserClient } from '../supabase/client';
+import { getSupabaseBrowserClient, isSupabaseBrowserConfigured } from '../supabase/client';
 
 export const STORAGE_KEY = 'learnova_preferred_language';
+
+function readStoredLanguageSafely(): SupportedLanguage | null {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored && isSupportedLanguage(stored)) {
+      return normalizeLanguageCode(stored);
+    }
+  } catch {
+    // Ignore restricted/disabled browser storage
+  }
+  return null;
+}
 
 export interface I18nContextValue {
   language: SupportedLanguage;
@@ -43,10 +61,14 @@ export interface I18nContextValue {
   languageOption: LanguageOption;
   setLanguage: (lang: SupportedLanguage, persistToServer?: boolean) => Promise<void>;
   t: (key: string, params?: Record<string, string | number>) => string;
+  tp: (key: string, count: number, params?: Record<string, string | number>) => string;
+  translateError: (errorCode?: string | null, fallbackMessage?: string | null) => string;
   formatDate: (date: Date | string | number, options?: Intl.DateTimeFormatOptions) => string;
   formatTime: (date: Date | string | number, options?: Intl.DateTimeFormatOptions) => string;
+  formatDateTime: (date: Date | string | number, options?: Intl.DateTimeFormatOptions) => string;
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;
   formatCurrency: (amount: number, currency?: string, options?: Intl.NumberFormatOptions) => string;
+  formatPercentage: (ratio: number, options?: Intl.NumberFormatOptions) => string;
   formatRelativeTime: (value: number, unit: Intl.RelativeTimeFormatUnit, options?: Intl.RelativeTimeFormatOptions) => string;
 }
 
@@ -110,9 +132,8 @@ export function I18nProvider({
           updateActiveLanguage(remoteLang, true);
         } else {
           // If profile has no preferred language yet, check if there is an existing local preference
-          const localStored = localStorage.getItem(STORAGE_KEY);
-          if (localStored && isSupportedLanguage(localStored)) {
-            const normLocal = normalizeLanguageCode(localStored);
+          const normLocal = readStoredLanguageSafely();
+          if (normLocal) {
             updateActiveLanguage(normLocal, true);
             // Sync this local choice to the authenticated profile
             await apiClient('profiles/me', {
@@ -126,12 +147,8 @@ export function I18nProvider({
       } catch {
         // If API request fails (offline, network glitch), fall back safely to stored preference or default
         if (currentSeq === requestSeqRef.current) {
-          const localStored = localStorage.getItem(STORAGE_KEY);
-          if (localStored && isSupportedLanguage(localStored)) {
-            updateActiveLanguage(normalizeLanguageCode(localStored), false);
-          } else {
-            updateActiveLanguage(initialLanguage, false);
-          }
+          const localStored = readStoredLanguageSafely();
+          updateActiveLanguage(localStored ?? initialLanguage, false);
         }
       }
     },
@@ -140,14 +157,46 @@ export function I18nProvider({
 
   // Auth state listener: handles login, logout, and account switching
   useEffect(() => {
+    if (!isSupabaseBrowserConfigured()) {
+      activeUserIdRef.current = null;
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (stored && isSupportedLanguage(stored)) {
+          updateActiveLanguage(normalizeLanguageCode(stored), false);
+        } else {
+          updateActiveLanguage(initialLanguage, false);
+        }
+      } catch {
+        updateActiveLanguage(initialLanguage, false);
+      }
+      return;
+    }
+
     const supabase = getSupabaseBrowserClient();
 
     // Initial session inspection
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user?.id) {
-        syncUserProfile(session.user.id);
-      } else {
-        // Unauthenticated guest: load from localStorage or default
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (session?.user?.id) {
+          syncUserProfile(session.user.id);
+        } else {
+          // Unauthenticated guest: load from localStorage or default
+          activeUserIdRef.current = null;
+          try {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored && isSupportedLanguage(stored)) {
+              updateActiveLanguage(normalizeLanguageCode(stored), false);
+            } else {
+              updateActiveLanguage(initialLanguage, false);
+            }
+          } catch {
+            updateActiveLanguage(initialLanguage, false);
+          }
+        }
+      })
+      .catch(() => {
+        // Fallback safely to stored local preference if session lookup fails
         activeUserIdRef.current = null;
         try {
           const stored = localStorage.getItem(STORAGE_KEY);
@@ -159,8 +208,7 @@ export function I18nProvider({
         } catch {
           updateActiveLanguage(initialLanguage, false);
         }
-      }
-    });
+      });
 
     const {
       data: { subscription },
@@ -190,6 +238,7 @@ export function I18nProvider({
   const setLanguage = useCallback(
     async (newLang: SupportedLanguage, persistToServer = true) => {
       const validated = normalizeLanguageCode(newLang);
+      await loadLocaleDictionary(validated).catch(() => {});
       updateActiveLanguage(validated, true);
 
       if (persistToServer) {
@@ -213,6 +262,20 @@ export function I18nProvider({
     [language]
   );
 
+  const tp = useCallback(
+    (key: string, count: number, params?: Record<string, string | number>) => {
+      return translatePlural(language, key, count, params);
+    },
+    [language]
+  );
+
+  const translateError = useCallback(
+    (errorCode?: string | null, fallbackMessage?: string | null) => {
+      return translateApiError(language, errorCode, fallbackMessage);
+    },
+    [language]
+  );
+
   const formatDate = useCallback(
     (date: Date | string | number, options?: Intl.DateTimeFormatOptions) => {
       return fmtDate(date, language, options);
@@ -227,6 +290,13 @@ export function I18nProvider({
     [language]
   );
 
+  const formatDateTime = useCallback(
+    (date: Date | string | number, options?: Intl.DateTimeFormatOptions) => {
+      return fmtDateTime(date, language, options);
+    },
+    [language]
+  );
+
   const formatNumber = useCallback(
     (value: number, options?: Intl.NumberFormatOptions) => {
       return fmtNumber(value, language, options);
@@ -237,6 +307,13 @@ export function I18nProvider({
   const formatCurrency = useCallback(
     (amount: number, currency = 'USD', options?: Intl.NumberFormatOptions) => {
       return fmtCurrency(amount, currency, language, options);
+    },
+    [language]
+  );
+
+  const formatPercentage = useCallback(
+    (ratio: number, options?: Intl.NumberFormatOptions) => {
+      return fmtPercentage(ratio, language, options);
     },
     [language]
   );
@@ -264,10 +341,14 @@ export function I18nProvider({
       languageOption,
       setLanguage,
       t,
+      tp,
+      translateError,
       formatDate,
       formatTime,
+      formatDateTime,
       formatNumber,
       formatCurrency,
+      formatPercentage,
       formatRelativeTime,
     }),
     [
@@ -277,10 +358,14 @@ export function I18nProvider({
       languageOption,
       setLanguage,
       t,
+      tp,
+      translateError,
       formatDate,
       formatTime,
+      formatDateTime,
       formatNumber,
       formatCurrency,
+      formatPercentage,
       formatRelativeTime,
     ]
   );
@@ -302,10 +387,16 @@ export function useI18n(): I18nContextValue {
       setLanguage: async () => {},
       t: (key: string, params?: Record<string, string | number>) =>
         translateKey(defaultLang, key, params),
+      tp: (key: string, count: number, params?: Record<string, string | number>) =>
+        translatePlural(defaultLang, key, count, params),
+      translateError: (code?: string | null, fallback?: string | null) =>
+        translateApiError(defaultLang, code, fallback),
       formatDate: (d, opt) => fmtDate(d, defaultLang, opt),
       formatTime: (d, opt) => fmtTime(d, defaultLang, opt),
+      formatDateTime: (d, opt) => fmtDateTime(d, defaultLang, opt),
       formatNumber: (n, opt) => fmtNumber(n, defaultLang, opt),
       formatCurrency: (a, c, opt) => fmtCurrency(a, c, defaultLang, opt),
+      formatPercentage: (r, opt) => fmtPercentage(r, defaultLang, opt),
       formatRelativeTime: (v, u, opt) => fmtRelativeTime(v, u, defaultLang, opt),
     };
   }

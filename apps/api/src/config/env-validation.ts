@@ -195,3 +195,85 @@ export function validatePaymentEnvironment(
     warnings,
   };
 }
+
+export interface RedisEnvironmentValidationResult {
+  isValid: boolean;
+  mode: 'upstash-rest' | 'memory';
+  failClosed: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+/**
+ * Validates Redis / Upstash distributed rate-limiting configuration without exposing secrets.
+ */
+export function validateRedisEnvironment(
+  env: Record<string, string | undefined> = process.env,
+  options: { throwOnError?: boolean } = { throwOnError: true }
+): RedisEnvironmentValidationResult {
+  const nodeEnv = env.NODE_ENV || 'development';
+  const isProduction = nodeEnv === 'production';
+  const redisRequired = env.REDIS_REQUIRED === 'true';
+  const failClosed =
+    env.RATE_LIMIT_FAIL_CLOSED === 'true' ||
+    (isProduction && env.RATE_LIMIT_FAIL_CLOSED !== 'false');
+
+  const restUrl = env.UPSTASH_REDIS_REST_URL?.trim();
+  const restToken = env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (Boolean(restUrl) !== Boolean(restToken)) {
+    errors.push(
+      'FATAL CONFIGURATION ERROR: UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be paired.'
+    );
+  }
+
+  let mode: 'upstash-rest' | 'memory' = 'memory';
+
+  if (restUrl && restToken) {
+    if (isPlaceholder(restUrl) || isPlaceholder(restToken)) {
+      if (isProduction || redisRequired) {
+        errors.push(
+          'FATAL CONFIGURATION ERROR: Placeholder Upstash Redis credentials are not permitted.'
+        );
+      } else {
+        warnings.push('NOTICE: Placeholder Upstash Redis credentials detected; using in-memory throttling.');
+      }
+    } else {
+      try {
+        const parsed = new URL(restUrl);
+        if (isProduction && parsed.protocol !== 'https:') {
+          errors.push(
+            'FATAL CONFIGURATION ERROR: UPSTASH_REDIS_REST_URL must use HTTPS in production.'
+          );
+        } else {
+          mode = 'upstash-rest';
+        }
+      } catch {
+        errors.push('FATAL CONFIGURATION ERROR: Invalid UPSTASH_REDIS_REST_URL format.');
+      }
+    }
+  } else if (redisRequired) {
+    errors.push(
+      'FATAL CONFIGURATION ERROR: REDIS_REQUIRED=true requires valid UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN.'
+    );
+  } else if (isProduction) {
+    warnings.push(
+      'WARNING: Running production API without distributed Redis throttling (single-instance memory mode).'
+    );
+  }
+
+  const isValid = errors.length === 0;
+  if (!isValid && options.throwOnError !== false) {
+    throw new Error(errors.join('\n'));
+  }
+
+  return {
+    isValid,
+    mode,
+    failClosed,
+    errors,
+    warnings,
+  };
+}

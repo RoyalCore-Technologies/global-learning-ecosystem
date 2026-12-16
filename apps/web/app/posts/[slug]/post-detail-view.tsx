@@ -2,15 +2,19 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
-import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
+import { Card, CardHeader, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
-import { EmptyState, LoadingSpinner } from '@/components/ui/feedback';
-import { apiClient } from '@/lib/api-client';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import type { Post, Comment, Profile } from '@platform/types';
+import { CodeBlock } from '@/components/ui/code-block';
+import { EmptyState, ErrorState, LoadingSpinner } from '@/components/ui/feedback';
+import { useToast } from '@/components/ui/toast';
+import { useAuth } from '@/lib/auth/auth-context';
+import { useI18n } from '@/lib/i18n';
+import { apiClient, ApiError } from '@/lib/api-client';
+import type { Post, Comment } from '@platform/types';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -25,8 +29,6 @@ import {
   Send,
   Eye,
   Calendar,
-  AlertCircle,
-  HelpCircle,
 } from 'lucide-react';
 
 interface PostDetailViewProps {
@@ -34,45 +36,29 @@ interface PostDetailViewProps {
 }
 
 export function PostDetailView({ slug }: PostDetailViewProps) {
+  const router = useRouter();
+  const toast = useToast();
+  const { user } = useAuth();
+  const { t, formatDate, translateError } = useI18n();
+  const currentUserId = user?.id ?? null;
+  const currentUserRole = user?.role ?? 'STUDENT';
+
   const [post, setPost] = useState<Post | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
   const [commentsLoading, setCommentsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [currentUserRole, setCurrentUserRole] = useState<string>('STUDENT');
+  const [error, setError] = useState<{ message: string; isNotFound: boolean } | null>(null);
 
-  // Interaction States
   const [hasUpvoted, setHasUpvoted] = useState(false);
   const [hasEndorsed, setHasEndorsed] = useState(false);
   const [hasBookmarked, setHasBookmarked] = useState(false);
   const [upvoteCount, setUpvoteCount] = useState(0);
-  const [copiedShare, setCopiedShare] = useState(false);
-  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  // Comment Creation State
   const [newCommentText, setNewCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
 
-  // 1. Current Session
-  useEffect(() => {
-    try {
-      const supabase = getSupabaseBrowserClient();
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        if (session?.user?.id) {
-          setCurrentUserId(session.user.id);
-          const role = (session.user.app_metadata?.role as string) || 'STUDENT';
-          setCurrentUserRole(role);
-        }
-      });
-    } catch {
-      // Unauthenticated visitor
-    }
-  }, []);
-
-  // 2. Fetch Post
   const fetchPost = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -87,20 +73,26 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
           setHasBookmarked(res.data.user_interactions.has_bookmarked);
         }
       } else {
-        setError('Knowledge post not found.');
+        setError({ message: 'Knowledge post not found.', isNotFound: true });
       }
     } catch (err: unknown) {
-      setError((err instanceof Error ? err.message : null) || 'Failed to load post.');
+      const isNotFound = err instanceof ApiError && err.statusCode === 404;
+      setError({
+        message:
+          err instanceof ApiError
+            ? translateError(err.code, err.message)
+            : (err instanceof Error ? err.message : null) || t('errors.serverError'),
+        isNotFound,
+      });
     } finally {
       setLoading(false);
     }
-  }, [slug]);
+  }, [slug, t, translateError]);
 
   useEffect(() => {
-    fetchPost();
+    void fetchPost();
   }, [fetchPost]);
 
-  // 3. Fetch Comments
   const fetchComments = useCallback(async (postId: string) => {
     setCommentsLoading(true);
     try {
@@ -117,15 +109,13 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
 
   useEffect(() => {
     if (post?.id) {
-      fetchComments(post.id);
+      void fetchComments(post.id);
     }
   }, [post?.id, fetchComments]);
 
-  // Handle Endorsement / Upvote Toggle
   const handleToggleInteraction = async (type: 'UPVOTE_INSIGHTFUL' | 'ENDORSE_ACCURACY') => {
     if (!post || !currentUserId) {
-      setActionFeedback('Please sign in to endorse or vote on knowledge posts.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.warning('Please sign in to endorse or vote on knowledge posts.');
       return;
     }
 
@@ -136,8 +126,9 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
         currentUserRole === 'ADMIN';
 
       if (!isEligible) {
-        setActionFeedback('Academic accuracy endorsements require verified EDUCATOR or RESEARCHER credentials.');
-        setTimeout(() => setActionFeedback(null), 4000);
+        toast.info(
+          'Academic accuracy endorsements require verified Educator or Researcher credentials.'
+        );
         return;
       }
     }
@@ -154,23 +145,19 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
       if (res.data) {
         if (type === 'ENDORSE_ACCURACY') {
           setHasEndorsed(res.data.isInteracted);
-          setUpvoteCount((prev) => (res.data!.isInteracted ? prev + 1 : Math.max(0, prev - 1)));
         } else {
           setHasUpvoted(res.data.isInteracted);
-          setUpvoteCount((prev) => (res.data!.isInteracted ? prev + 1 : Math.max(0, prev - 1)));
         }
+        setUpvoteCount((prev) => (res.data!.isInteracted ? prev + 1 : Math.max(0, prev - 1)));
       }
     } catch (err: unknown) {
-      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to toggle interaction.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.error((err instanceof Error ? err.message : null) || 'Failed to toggle interaction.');
     }
   };
 
-  // Handle Bookmark Toggle
   const handleToggleBookmark = async () => {
     if (!post || !currentUserId) {
-      setActionFeedback('Please sign in to save posts to your reading list.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.warning('Please sign in to save posts to your reading list.');
       return;
     }
 
@@ -182,28 +169,29 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
 
       if (res.data) {
         setHasBookmarked(res.data.isBookmarked);
-        setActionFeedback(res.data.isBookmarked ? 'Post saved to reading list.' : 'Post removed from reading list.');
-        setTimeout(() => setActionFeedback(null), 2500);
+        toast.success(
+          res.data.isBookmarked ? 'Post saved to reading list.' : 'Post removed from reading list.'
+        );
       }
     } catch (err: unknown) {
-      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to save bookmark.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.error((err instanceof Error ? err.message : null) || 'Failed to save bookmark.');
     }
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
     if (typeof window !== 'undefined') {
-      navigator.clipboard.writeText(window.location.href);
-      setCopiedShare(true);
-      setTimeout(() => setCopiedShare(false), 2000);
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        toast.success(t('postDetail.copySuccess'));
+      } catch {
+        toast.error(t('postDetail.copyError'));
+      }
     }
   };
 
-  // Submit Comment
   const handleAddComment = async (parentId?: string) => {
     if (!post || !currentUserId) {
-      setActionFeedback('Please sign in to participate in academic discussions.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.warning('Please sign in to participate in academic discussions.');
       return;
     }
 
@@ -227,47 +215,40 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
         } else {
           setNewCommentText('');
         }
-        // Refresh comments tree
-        fetchComments(post.id);
+        await fetchComments(post.id);
       }
     } catch (err: unknown) {
-      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to submit comment.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.error((err instanceof Error ? err.message : null) || 'Failed to submit comment.');
     } finally {
       setSubmittingComment(false);
     }
   };
 
-  // Toggle Comment Pin
   const handleTogglePin = async (commentId: string) => {
     try {
       await apiClient(`comments/${commentId}/pin`, { method: 'POST' });
-      if (post) fetchComments(post.id);
+      if (post) await fetchComments(post.id);
     } catch (err: unknown) {
-      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to pin comment.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.error((err instanceof Error ? err.message : null) || 'Failed to pin comment.');
     }
   };
 
-  // Toggle Accepted Solution
   const handleToggleSolution = async (commentId: string) => {
     try {
       await apiClient(`comments/${commentId}/solution`, { method: 'POST' });
-      if (post) fetchComments(post.id);
+      if (post) await fetchComments(post.id);
     } catch (err: unknown) {
-      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to mark solution.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.error((err instanceof Error ? err.message : null) || 'Failed to mark solution.');
     }
   };
 
-  // Delete Comment
   const handleDeleteComment = async (commentId: string) => {
     try {
       await apiClient(`comments/${commentId}`, { method: 'DELETE' });
-      if (post) fetchComments(post.id);
+      if (post) await fetchComments(post.id);
+      toast.success('Comment deleted.');
     } catch (err: unknown) {
-      setActionFeedback((err instanceof Error ? err.message : null) || 'Failed to delete comment.');
-      setTimeout(() => setActionFeedback(null), 3000);
+      toast.error((err instanceof Error ? err.message : null) || 'Failed to delete comment.');
     }
   };
 
@@ -278,7 +259,7 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
       <AppShell>
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
           <LoadingSpinner size="lg" />
-          <p className="text-xs text-slate-400 font-mono">Loading knowledge post...</p>
+          <p className="text-xs text-muted-foreground font-mono">{t('postDetail.loadingPost')}</p>
         </div>
       </AppShell>
     );
@@ -288,53 +269,54 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
     return (
       <AppShell>
         <div className="max-w-xl mx-auto py-16 px-4">
-          <EmptyState
-            title="Knowledge Post Not Found"
-            description="The post you are seeking does not exist, has been archived, or you do not have permission to view it."
-            actionLabel="Return to Feed"
-            onAction={() => (window.location.href = '/explore')}
-          />
+          {error && !error.isNotFound ? (
+            <ErrorState
+              title={t('postDetail.errorTitle')}
+              message={error.message}
+              onRetry={fetchPost}
+              retryLabel={t('common.retryRequest')}
+            />
+          ) : (
+            <EmptyState
+              title={t('postDetail.notFoundTitle')}
+              description={t('postDetail.notFoundDesc')}
+              actionLabel={t('postDetail.returnToFeed')}
+              onAction={() => router.push('/explore')}
+            />
+          )}
         </div>
       </AppShell>
     );
   }
 
+  const hasCodeFence = post.content.includes('```');
+  const codeBlockRaw = hasCodeFence ? post.content.split('```')[1] || '' : '';
+  const codeLang = codeBlockRaw.split('\n')[0]?.trim() || 'typescript';
+  const codeBody = codeBlockRaw.replace(/^[a-zA-Z0-9_-]*\n/, '');
+
   return (
     <AppShell>
       <div className="max-w-4xl mx-auto space-y-6 pb-20">
-        {/* Navigation Breadcrumb */}
         <div className="flex items-center justify-between">
           <Link
             href="/explore"
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Knowledge Feed</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{t('postDetail.backToFeed')}</span>
           </Link>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-surface-elevated text-brand-indigo-300 border border-surface-border">
-              {post.type}
-            </span>
-          </div>
+          <Badge variant="default" className="text-[10px] uppercase">
+            {post.type}
+          </Badge>
         </div>
 
-        {/* Global Action Banner Toast */}
-        {actionFeedback && (
-          <div className="p-3.5 rounded-xl bg-surface-elevated border border-surface-border flex items-center gap-2 text-xs text-brand-indigo-200">
-            <AlertCircle className="w-4 h-4 text-brand-indigo-400 shrink-0" />
-            <span>{actionFeedback}</span>
-          </div>
-        )}
-
-        {/* Main Post Card */}
         <Card variant="elevated" className="overflow-hidden">
-          <CardHeader className="space-y-4 pb-4 border-b border-surface-border/60">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug">
+          <CardHeader className="space-y-4 pb-4">
+            <h1 dir="auto" className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight leading-snug">
               {post.title}
             </h1>
 
-            {/* Author Attribution Card */}
             {post.author && (
               <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
                 <Link
@@ -348,7 +330,7 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
                   />
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-white text-sm group-hover:text-brand-indigo-300 transition-colors">
+                      <span className="font-semibold text-foreground text-sm group-hover:text-primary transition-colors">
                         {post.author.display_name}
                       </span>
                       <Badge
@@ -357,52 +339,50 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
                         className="text-[9px] px-1.5 py-0"
                       />
                     </div>
-                    <p className="text-[11px] text-slate-400">
-                      @{post.author.username} {post.author.headline ? `· ${post.author.headline}` : ''}
+                    <p className="text-[11px] text-muted-foreground">
+                      @{post.author.username}{' '}
+                      {post.author.headline ? `· ${post.author.headline}` : ''}
                     </p>
                   </div>
                 </Link>
 
-                <div className="flex items-center gap-4 text-xs text-slate-400">
+                <div className="flex items-center gap-4 text-xs text-muted-foreground">
                   <div className="flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" />
                     <span>
-                      {new Date(post.created_at).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
+                      {formatDate(post.created_at)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Eye className="w-3.5 h-3.5" />
-                    <span>{post.view_count || 0} reads</span>
+                    <span>{t('postDetail.readsCount', { count: post.view_count || 0 })}</span>
                   </div>
                 </div>
               </div>
             )}
           </CardHeader>
 
-          {/* Post Summary & Markdown Body */}
-          <CardContent className="space-y-6 pt-6 text-slate-200">
+          <CardContent className="space-y-6 pt-6">
             {post.summary && (
-              <div className="p-4 rounded-xl bg-surface-base/80 border border-surface-border/80 text-xs sm:text-sm text-slate-300 leading-relaxed italic border-l-2 border-l-brand-indigo-500">
+              <div dir="auto" className="p-4 rounded-xl bg-surface-subtle border border-surface-border text-xs sm:text-sm text-foreground-secondary leading-relaxed italic border-s-4 border-s-primary">
                 {post.summary}
               </div>
             )}
 
-            {/* Markdown Body Text */}
-            <div className="prose prose-invert prose-sm sm:prose-base max-w-none leading-relaxed space-y-4 whitespace-pre-wrap font-sans text-slate-200">
+            <div dir="auto" className="text-sm sm:text-base max-w-none leading-relaxed whitespace-pre-wrap font-sans text-foreground">
               {post.content}
             </div>
 
-            {/* Topic Tags */}
+            {hasCodeFence && codeBody.trim() && (
+              <CodeBlock code={codeBody} language={codeLang} />
+            )}
+
             {post.tags && post.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-4 border-t border-surface-border/40">
+              <div className="flex flex-wrap gap-1.5 pt-4 border-t border-surface-border">
                 {post.tags.map((tag) => (
                   <span
                     key={tag}
-                    className="text-[10px] font-mono px-2.5 py-1 rounded bg-surface-subtle text-slate-400 border border-surface-border"
+                    className="text-[10px] font-mono px-2.5 py-1 rounded bg-surface-subtle text-foreground-secondary border border-surface-border"
                   >
                     #{tag}
                   </span>
@@ -411,57 +391,66 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
             )}
           </CardContent>
 
-          {/* Interactive Footer Actions */}
-          <CardFooter className="flex items-center justify-between flex-wrap gap-4 pt-4 border-t border-surface-border/60 bg-surface-subtle/30">
-            <div className="flex items-center gap-3">
-              {/* Academic Accuracy Endorsement Button */}
+          <CardFooter className="flex items-center justify-between flex-wrap gap-4 pt-4 bg-surface-elevated">
+            <div className="flex flex-wrap items-center gap-3">
               <button
+                type="button"
                 onClick={() => handleToggleInteraction('ENDORSE_ACCURACY')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
                   hasEndorsed
-                    ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/50'
-                    : 'bg-surface-elevated text-slate-300 border-surface-border hover:border-emerald-500/40 hover:text-emerald-300'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-500/50'
+                    : 'bg-surface-card text-foreground-secondary border-surface-border hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300'
                 }`}
-                title="Academic Accuracy Endorsement (Educator/Researcher credentials)"
+                title={t('postDetail.endorsementTooltip')}
               >
-                <CheckCircle2 className={`w-4 h-4 ${hasEndorsed ? 'text-emerald-400' : 'text-slate-400'}`} />
-                <span>Peer Accuracy Endorsement</span>
+                <CheckCircle2
+                  className={`w-4 h-4 ${
+                    hasEndorsed
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-muted-foreground'
+                  }`}
+                />
+                <span>{t('postDetail.peerAccuracyEndorsement')}</span>
               </button>
 
-              {/* Insightful Vote Button */}
               <button
+                type="button"
                 onClick={() => handleToggleInteraction('UPVOTE_INSIGHTFUL')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
                   hasUpvoted
-                    ? 'bg-brand-indigo-950/80 text-brand-indigo-300 border-brand-indigo-500/50'
-                    : 'bg-surface-elevated text-slate-300 border-surface-border hover:border-brand-indigo-500/40 hover:text-brand-indigo-300'
+                    ? 'bg-blue-50 text-brand-700 border-blue-300 dark:bg-indigo-950/80 dark:text-indigo-300 dark:border-indigo-500/50'
+                    : 'bg-surface-card text-foreground-secondary border-surface-border hover:border-primary hover:text-primary'
                 }`}
-                title="Mark post as insightful"
+                title={t('postDetail.insightfulCount', { count: upvoteCount })}
               >
-                <Sparkles className={`w-4 h-4 ${hasUpvoted ? 'text-brand-indigo-400' : 'text-slate-400'}`} />
-                <span>{upvoteCount} Insightful</span>
+                <Sparkles
+                  className={`w-4 h-4 ${hasUpvoted ? 'text-primary' : 'text-muted-foreground'}`}
+                />
+                <span>{t('postDetail.insightfulCount', { count: upvoteCount })}</span>
               </button>
             </div>
 
             <div className="flex items-center gap-2">
-              {/* Bookmark Toggle Button */}
               <button
+                type="button"
                 onClick={handleToggleBookmark}
                 className={`p-2 rounded-xl border text-xs transition-colors ${
                   hasBookmarked
-                    ? 'bg-amber-950/60 text-amber-300 border-amber-500/40'
-                    : 'bg-surface-elevated text-slate-400 border-surface-border hover:text-white'
+                    ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-500/40'
+                    : 'bg-surface-card text-muted-foreground border-surface-border hover:text-foreground'
                 }`}
-                title="Save to Reading List"
+                title={t('postDetail.bookmarkAria')}
+                aria-label={t('postDetail.bookmarkAria')}
               >
                 <Bookmark className="w-4 h-4" />
               </button>
 
-              {/* Share Button */}
               <button
+                type="button"
                 onClick={handleShare}
-                className="p-2 rounded-xl bg-surface-elevated text-slate-400 border border-surface-border hover:text-white transition-colors"
-                title="Share link"
+                className="p-2 rounded-xl bg-surface-card text-muted-foreground border border-surface-border hover:text-foreground transition-colors"
+                title={t('postDetail.shareAria')}
+                aria-label={t('postDetail.shareAria')}
               >
                 <Share2 className="w-4 h-4" />
               </button>
@@ -469,40 +458,39 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
           </CardFooter>
         </Card>
 
-        {/* Discussions & Peer Inquiries Section */}
-        <div className="space-y-4 pt-4">
+        <div id="discussion" className="space-y-4 pt-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 text-brand-indigo-400" />
-              Academic Discussions ({comments.length})
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-primary" />
+              {t('postDetail.discussionsHeading', { count: comments.length })}
             </h2>
           </div>
 
-          {/* New Discussion Comment Box */}
-          <Card variant="default" className="p-4 space-y-3">
+          <Card className="p-4 space-y-3">
             <textarea
+              aria-label={t('postDetail.commentAria')}
+              dir="auto"
               value={newCommentText}
               onChange={(e) => setNewCommentText(e.target.value)}
-              placeholder="Contribute scholarly inquiries, peer reviews, or constructive citations..."
+              placeholder={t('postDetail.commentPlaceholder')}
               rows={3}
               maxLength={5000}
-              className="w-full rounded-xl bg-surface-card border border-surface-border p-3 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-indigo-500 transition-colors"
+              className="w-full rounded-xl bg-surface-card border border-surface-border p-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors"
             />
             <div className="flex justify-end">
               <Button
                 size="sm"
                 variant="primary"
-                leftIcon={<Send className="w-3.5 h-3.5" />}
+                leftIcon={<Send className="w-3.5 h-3.5 rtl:rotate-180" />}
                 onClick={() => handleAddComment()}
                 isLoading={submittingComment && !replyingToId}
                 disabled={!newCommentText.trim()}
               >
-                Post Scholarly Comment
+                {t('postDetail.postCommentBtn')}
               </Button>
             </div>
           </Card>
 
-          {/* Threaded Comments Tree */}
           <div className="space-y-3">
             {commentsLoading ? (
               <div className="py-8 flex justify-center">
@@ -528,8 +516,8 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
               ))
             ) : (
               <EmptyState
-                title="No discussion comments yet"
-                description="Be the first peer to provide an academic review or ask a clarifying question."
+                title={t('postDetail.noCommentsTitle')}
+                description={t('postDetail.noCommentsDesc')}
               />
             )}
           </div>
@@ -539,7 +527,6 @@ export function PostDetailView({ slug }: PostDetailViewProps) {
   );
 }
 
-// Subcomponent: Comment Item & Recursive Threaded Replies
 interface CommentItemCardProps {
   comment: Comment;
   isPostAuthor: boolean;
@@ -569,70 +556,71 @@ function CommentItemCard({
   onDeleteComment,
   submitting,
 }: CommentItemCardProps) {
+  const { t, formatDate } = useI18n();
   const isAuthor = currentUserId === comment.author_id;
   const isReplying = replyingToId === comment.id;
 
   return (
     <Card
-      variant="default"
       className={`p-4 space-y-3 transition-colors ${
         comment.is_solution
-          ? 'border-emerald-500/50 bg-emerald-950/20'
+          ? 'border-emerald-300 bg-emerald-50/40 dark:border-emerald-500/50 dark:bg-emerald-950/20'
           : comment.is_pinned
-          ? 'border-brand-indigo-500/40 bg-brand-indigo-950/20'
+          ? 'border-blue-300 bg-blue-50/40 dark:border-indigo-500/40 dark:bg-indigo-950/20'
           : ''
       }`}
     >
-      {/* Badges Bar (Pinned / Accepted Solution) */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {comment.author && (
-            <Link href={`/profile/${comment.author.username}`} className="flex items-center gap-2 group">
+            <Link
+              href={`/profile/${comment.author.username}`}
+              className="flex items-center gap-2 group"
+            >
               <Avatar
                 src={comment.author.avatar_url}
                 name={comment.author.display_name}
                 size="sm"
               />
-              <span className="font-semibold text-white text-xs group-hover:text-brand-indigo-300 transition-colors">
+              <span className="font-semibold text-foreground text-xs group-hover:text-primary transition-colors">
                 {comment.author.display_name}
               </span>
               <Badge
                 roleType={comment.author.role}
                 isVerified={comment.author.verification_status === 'VERIFIED'}
-                className="text-[8px] px-1 py-0"
+                className="text-[9px] px-1.5 py-0"
               />
             </Link>
           )}
 
-          <span className="text-[10px] text-slate-500 font-mono">
-            {new Date(comment.created_at).toLocaleDateString()}
+          <span className="text-[10px] text-muted-foreground font-mono">
+            {formatDate(comment.created_at)}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           {comment.is_solution && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-950 border border-emerald-500/40 text-emerald-300">
-              <Check className="w-3 h-3 text-emerald-400" /> Accepted Solution
-            </span>
+            <Badge variant="success" className="text-[10px]">
+              <Check className="w-3 h-3" /> {t('postDetail.acceptedSolution')}
+            </Badge>
           )}
 
           {comment.is_pinned && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-brand-indigo-950 border border-brand-indigo-500/40 text-brand-indigo-300">
-              <Pin className="w-3 h-3 text-brand-indigo-400" /> Pinned
-            </span>
+            <Badge variant="default" className="text-[10px]">
+              <Pin className="w-3 h-3" /> {t('postDetail.pinned')}
+            </Badge>
           )}
         </div>
       </div>
 
-      {/* Comment Body */}
-      <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap pl-1">
+      <p dir="auto" className="text-xs text-foreground-secondary leading-relaxed whitespace-pre-wrap ps-1">
         {comment.content}
       </p>
 
-      {/* Comment Actions */}
-      <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-surface-border/40">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-surface-border">
+        <div className="flex flex-wrap items-center gap-3">
           <button
+            type="button"
             onClick={() => {
               if (isReplying) {
                 setReplyingToId(null);
@@ -642,32 +630,36 @@ function CommentItemCard({
                 setReplyText('');
               }
             }}
-            className="flex items-center gap-1 hover:text-white transition-colors"
+            className="flex items-center gap-1 hover:text-foreground transition-colors"
           >
-            <CornerDownRight className="w-3.5 h-3.5" />
-            <span>{isReplying ? 'Cancel' : 'Reply'}</span>
+            <CornerDownRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
+            <span>{isReplying ? t('common.cancel') : t('postDetail.reply')}</span>
           </button>
 
           {isPostAuthor && (
             <>
               <button
+                type="button"
                 onClick={() => onTogglePin(comment.id)}
                 className={`flex items-center gap-1 transition-colors ${
-                  comment.is_pinned ? 'text-brand-indigo-400 font-medium' : 'hover:text-white'
+                  comment.is_pinned ? 'text-primary font-semibold' : 'hover:text-foreground'
                 }`}
               >
                 <Pin className="w-3 h-3" />
-                <span>{comment.is_pinned ? 'Unpin' : 'Pin'}</span>
+                <span>{comment.is_pinned ? t('postDetail.unpin') : t('postDetail.pin')}</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => onToggleSolution(comment.id)}
                 className={`flex items-center gap-1 transition-colors ${
-                  comment.is_solution ? 'text-emerald-400 font-medium' : 'hover:text-white'
+                  comment.is_solution
+                    ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                    : 'hover:text-foreground'
                 }`}
               >
                 <Check className="w-3 h-3" />
-                <span>{comment.is_solution ? 'Unmark Solution' : 'Accept Solution'}</span>
+                <span>{comment.is_solution ? t('postDetail.unmarkSolution') : t('postDetail.acceptSolution')}</span>
               </button>
             </>
           )}
@@ -675,28 +667,31 @@ function CommentItemCard({
 
         {(isAuthor || isPostAuthor) && (
           <button
+            type="button"
             onClick={() => onDeleteComment(comment.id)}
-            className="text-slate-500 hover:text-rose-400 transition-colors p-1"
-            title="Delete Comment"
+            className="text-muted-foreground hover:text-rose-600 transition-colors p-1"
+            title={t('postDetail.deleteCommentAria')}
+            aria-label={t('postDetail.deleteCommentAria')}
           >
-            <Trash2 className="w-3 h-3" />
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
 
-      {/* Inline Reply Input Box */}
       {isReplying && (
-        <div className="pt-2 pl-4 border-l-2 border-brand-indigo-500/50 space-y-2">
+        <div className="pt-2 ps-4 border-s-2 border-primary/50 space-y-2">
           <textarea
+            aria-label={t('postDetail.replyPlaceholder', { name: comment.author?.display_name || '' })}
+            dir="auto"
             value={replyText}
             onChange={(e) => setReplyText(e.target.value)}
-            placeholder={`Reply to ${comment.author?.display_name || 'scholar'}...`}
+            placeholder={t('postDetail.replyPlaceholder', { name: comment.author?.display_name || '' })}
             rows={2}
-            className="w-full rounded-xl bg-surface-card border border-surface-border p-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-indigo-500"
+            className="w-full rounded-xl bg-surface-card border border-surface-border p-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
           />
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setReplyingToId(null)}>
-              Cancel
+            <Button size="sm" variant="outline" onClick={() => setReplyingToId(null)}>
+              {t('common.cancel')}
             </Button>
             <Button
               size="sm"
@@ -705,27 +700,31 @@ function CommentItemCard({
               isLoading={submitting}
               disabled={!replyText.trim()}
             >
-              Post Reply
+              {t('postDetail.postReplyBtn')}
             </Button>
           </div>
         </div>
       )}
 
-      {/* Nested Replies Rendering */}
       {comment.replies && comment.replies.length > 0 && (
-        <div className="pl-4 sm:pl-6 pt-2 border-l border-surface-border/60 space-y-2.5">
+        <div className="ps-4 sm:ps-6 pt-2 border-s border-surface-border space-y-2.5">
           {comment.replies.map((reply) => (
-            <div key={reply.id} className="p-3 rounded-xl bg-surface-base/60 border border-surface-border/60 space-y-2">
-              <div className="flex items-center justify-between">
+            <div
+              key={reply.id}
+              className="p-3 rounded-xl bg-surface-elevated border border-surface-border space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
                 {reply.author && (
-                  <Link href={`/profile/${reply.author.username}`} className="flex items-center gap-2 group">
+                  <Link
+                    href={`/profile/${reply.author.username}`}
+                    className="flex items-center gap-2 group"
+                  >
                     <Avatar
                       src={reply.author.avatar_url}
                       name={reply.author.display_name}
-                      size="sm"
-                      className="w-6 h-6 text-[10px]"
+                      size="xs"
                     />
-                    <span className="font-semibold text-white text-xs group-hover:text-brand-indigo-300 transition-colors">
+                    <span className="font-semibold text-foreground text-xs group-hover:text-primary transition-colors">
                       {reply.author.display_name}
                     </span>
                     <Badge
@@ -735,11 +734,25 @@ function CommentItemCard({
                     />
                   </Link>
                 )}
-                <span className="text-[10px] text-slate-500 font-mono">
-                  {new Date(reply.created_at).toLocaleDateString()}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-muted-foreground font-mono">
+                    {formatDate(reply.created_at)}
+                  </span>
+                  {(currentUserId === reply.author_id || isPostAuthor) && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteComment(reply.id)}
+                      className="text-muted-foreground hover:text-rose-600 p-0.5"
+                      aria-label={t('postDetail.deleteReplyAria')}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed pl-1">{reply.content}</p>
+              <p dir="auto" className="text-xs text-foreground-secondary leading-relaxed ps-1">
+                {reply.content}
+              </p>
             </div>
           ))}
         </div>

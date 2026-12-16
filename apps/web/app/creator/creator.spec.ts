@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Course, CourseModule, Lesson } from '@platform/types';
 import { UserRole } from '@platform/types';
 import { apiClient } from '../../lib/api-client.js';
+import { resolveDemoRequest, isDemoModeActive } from '../../lib/demo/demo-service.js';
 
 describe('Learnova Creator Studio & Course Authoring Integration (M3.5)', () => {
   beforeEach(() => {
@@ -364,6 +365,68 @@ describe('Learnova Creator Studio & Course Authoring Integration (M3.5)', () => 
         statusCode: 403,
         message: expect.stringContaining('Financial and earnings analytics require verified credentials'),
       });
+    });
+  });
+
+  describe('P2.1 Creator Eligibility & Non-PII Verification Evaluation', () => {
+    it('evaluates server-authoritative eligibility without claiming live payout readiness', async () => {
+      const mockEligibility = {
+        user_id: 'creator-1',
+        age_bracket: 'ADULT',
+        age_assurance_level: 'INSTITUTIONAL_VERIFIED',
+        role: UserRole.CREATOR,
+        verification_status: 'VERIFIED',
+        guardian_consent_status: 'NOT_APPLICABLE',
+        can_author_educational_content: true,
+        can_publish_paid_courses: true,
+        can_access_monetization_earnings: true,
+        can_receive_payouts: false,
+        overall_status: 'ELIGIBLE',
+        restriction_codes: ['PAYOUT_PROVIDER_NOT_ONBOARDED'],
+        summary_message: 'Verified adult creator eligible for paid course publishing.',
+      };
+
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: mockEligibility,
+        }),
+      });
+
+      const res = await apiClient<typeof mockEligibility>('creator/eligibility');
+      expect(res.success).toBe(true);
+      expect(res.data.can_publish_paid_courses).toBe(true);
+      expect(res.data.can_receive_payouts).toBe(false);
+      expect((res.data as unknown as Record<string, unknown>).birth_year_month).toBeUndefined();
+      expect((res.data as unknown as Record<string, unknown>).guardian_email).toBeUndefined();
+    });
+
+    it('keeps demo-service simulations explicitly labeled and fail-closed on payouts', async () => {
+      process.env.NEXT_PUBLIC_DEMO_MODE = 'true';
+      try {
+        expect(isDemoModeActive()).toBe(true);
+
+        const eligibilityDemo = await resolveDemoRequest<{
+          can_receive_payouts: boolean;
+          summary_message: string;
+        }>('creator/eligibility', {});
+        expect(eligibilityDemo?.success).toBe(true);
+        expect(eligibilityDemo?.data.can_receive_payouts).toBe(false);
+        expect(eligibilityDemo?.data.summary_message).toContain('[Demo Simulation]');
+
+        const payoutDemo = await resolveDemoRequest('monetization/creator/payouts/request', {
+          method: 'POST',
+        });
+        expect(payoutDemo?.success).toBe(false);
+
+        process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE = 'false';
+        expect(isDemoModeActive()).toBe(false);
+      } finally {
+        delete process.env.NEXT_PUBLIC_DEMO_MODE;
+        delete process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE;
+      }
     });
   });
 });

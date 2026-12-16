@@ -276,18 +276,35 @@ describe('Phase H.0 Preflight: Minor Safety & Under-18 Protection Regression Sui
       });
 
       let insertedPayload: any = null;
-      mockAdminClient.from.mockReturnValue({
-        insert: vi.fn().mockImplementation((payload) => {
-          insertedPayload = payload;
+      mockAdminClient.from.mockImplementation((table: string) => {
+        if (table === 'guardian_consents') {
           return {
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({
-                data: { id: 'consent-72h-1', expires_at: payload.expires_at },
-                error: null,
-              }),
+            insert: vi.fn().mockImplementation((payload) => {
+              insertedPayload = payload;
+              return {
+                select: vi.fn().mockReturnValue({
+                  single: vi.fn().mockResolvedValue({
+                    data: { id: 'consent-72h-1', expires_at: payload.expires_at },
+                    error: null,
+                  }),
+                }),
+              };
             }),
           };
-        }),
+        }
+        if (table === 'email_outbox_jobs') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+              }),
+            }),
+            insert: vi.fn().mockResolvedValue({ error: null }),
+          };
+        }
+        return {
+          insert: vi.fn().mockResolvedValue({ error: null }),
+        };
       });
 
       const beforeTime = Date.now();
@@ -413,14 +430,29 @@ describe('Phase H.0 Preflight: Minor Safety & Under-18 Protection Regression Sui
         }),
       } as unknown as ExecutionContext;
 
-      mockSupabaseClient.from.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            maybeSingle: vi.fn().mockResolvedValue({
-              data: { is_child_safety_officer: false },
+      mockAdminClient.from.mockImplementation((table: string) => {
+        if (table === 'profile_safety_settings') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { is_child_safety_officer: false },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { is_banned: false, is_tombstoned: false },
+                error: null,
+              }),
             }),
           }),
-        }),
+        };
       });
 
       await expect(guard.canActivate(mockContext)).rejects.toThrow(ForbiddenException);
@@ -441,14 +473,29 @@ describe('Phase H.0 Preflight: Minor Safety & Under-18 Protection Regression Sui
         }),
       } as unknown as ExecutionContext;
 
-      mockSupabaseClient.from.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            maybeSingle: vi.fn().mockResolvedValue({
-              data: { is_child_safety_officer: true },
+      mockAdminClient.from.mockImplementation((table: string) => {
+        if (table === 'profile_safety_settings') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { is_child_safety_officer: true },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { is_banned: false, is_tombstoned: false },
+                error: null,
+              }),
             }),
           }),
-        }),
+        };
       });
 
       const allowed = await guard.canActivate(mockContext);

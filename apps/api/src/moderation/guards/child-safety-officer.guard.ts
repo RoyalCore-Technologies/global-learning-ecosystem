@@ -1,10 +1,12 @@
-import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, ForbiddenException, Inject } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service.js';
 import type { AuthenticatedUser } from '../../auth/jwt.strategy.js';
 
 @Injectable()
 export class ChildSafetyOfficerGuard implements CanActivate {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -14,18 +16,36 @@ export class ChildSafetyOfficerGuard implements CanActivate {
       throw new ForbiddenException('Access Denied: Authentication required.');
     }
 
-    // Explicit check: only designated Child Safety Officers possess access to child safety queues.
-    // SEC-P2-01: General platform administrators without designated CSO authorization are strictly denied.
-    const client = this.databaseService.getClient();
-    const { data: safetySettings, error } = await client
-      .from('profile_safety_settings')
-      .select('is_child_safety_officer')
-      .eq('user_id', user.id)
-      .maybeSingle();
+    if (!this.databaseService) {
+      throw new ForbiddenException('Access Denied: Safety authority database unavailable.');
+    }
 
-    if (error || !safetySettings || !safetySettings.is_child_safety_officer) {
+    // Explicit check: designated Child Safety Officers must ALSO be active, unbanned, and untombstoned in DB.
+    const adminClient = this.databaseService.getAdminClient();
+    const [safetyRes, profileRes] = await Promise.all([
+      adminClient
+        .from('profile_safety_settings')
+        .select('is_child_safety_officer')
+        .eq('user_id', user.id)
+        .maybeSingle(),
+      adminClient
+        .from('profiles')
+        .select('is_banned, is_tombstoned')
+        .eq('id', user.id)
+        .maybeSingle(),
+    ]);
+
+    if (
+      safetyRes.error ||
+      !safetyRes.data ||
+      !safetyRes.data.is_child_safety_officer ||
+      profileRes.error ||
+      !profileRes.data ||
+      profileRes.data.is_banned ||
+      profileRes.data.is_tombstoned
+    ) {
       throw new ForbiddenException(
-        'Access Denied: Dedicated Child Safety Officer credentials required. General administrator authority is insufficient.'
+        'Access Denied: Active Child Safety Officer credentials required.'
       );
     }
 

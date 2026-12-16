@@ -5,8 +5,11 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { SafetyPolicyService } from '../safety/safety-policy.service.js';
 import type { CreatePostDto } from './dto/create-post.dto.js';
 import type { UpdatePostDto } from './dto/update-post.dto.js';
 import type { FeedQueryDto } from './dto/feed-query.dto.js';
@@ -16,7 +19,10 @@ import type { Post } from '@platform/types';
 export class PostsService {
   private readonly logger = new Logger(PostsService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
+  ) {}
 
   /**
    * Generates a clean URL slug from title.
@@ -36,6 +42,18 @@ export class PostsService {
    * Creates a new educational knowledge post with tag associations.
    */
   async createPost(authorId: string, dto: CreatePostDto): Promise<Post> {
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(authorId, 'CREATE_POST');
+      const policy = await this.safetyPolicyService.evaluateCapabilities(authorId);
+      const scan = this.safetyPolicyService.scanContentSafety(
+        `${dto.title} ${dto.summary || ''} ${dto.content}`,
+        policy.effective_age_bracket
+      );
+      if (!scan.safeToPublish) {
+        throw new ForbiddenException(scan.reason || 'Content restricted by child-safety policy.');
+      }
+    }
+
     const client = this.databaseService.getClient();
 
     const slug = dto.slug?.trim() || this.generateSlug(dto.title);
@@ -190,9 +208,9 @@ export class PostsService {
       }
     }
 
-    // Full-text search
+    // Full-text search (Unicode-safe across Arabic, Hindi, Telugu, CJK, and accented Latin)
     if (query.search) {
-      const searchTerms = query.search.trim().replace(/[^\w\s]/g, '');
+      const searchTerms = query.search.trim().replace(/[^\p{L}\p{M}\p{N}\s-]/gu, '').trim();
       if (searchTerms) {
         postsQuery = postsQuery.or(`title.ilike.%${searchTerms}%,summary.ilike.%${searchTerms}%`);
       }

@@ -5,8 +5,13 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { normalizePagination } from '../common/pagination.util.js';
+import { CreatorEligibilityService } from '../creator-eligibility/creator-eligibility.service.js';
+import { SafetyPolicyService } from '../safety/safety-policy.service.js';
 import type { CreateChannelDto } from './dto/create-channel.dto.js';
 import type { UpdateChannelDto } from './dto/update-channel.dto.js';
 import type { CreatorChannel, ChannelSubscriber, UserRole } from '@platform/types';
@@ -15,7 +20,11 @@ import type { CreatorChannel, ChannelSubscriber, UserRole } from '@platform/type
 export class ChannelsService {
   private readonly logger = new Logger(ChannelsService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(CreatorEligibilityService) private readonly creatorEligibilityService?: CreatorEligibilityService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
+  ) {}
 
   private generateSlug(name: string): string {
     const baseSlug = name
@@ -37,9 +46,7 @@ export class ChannelsService {
     ownerId?: string
   ): Promise<{ data: CreatorChannel[]; total: number; page: number; limit: number }> {
     const client = this.databaseService.getClient();
-    const safeLimit = Math.min(limit || 20, 50);
-    const from = (page - 1) * safeLimit;
-    const to = from + safeLimit - 1;
+    const { page: safePage, limit: safeLimit, from, to } = normalizePagination(page, limit, 20, 50);
 
     let q = client
       .from('creator_channels')
@@ -52,7 +59,7 @@ export class ChannelsService {
     }
 
     if (search) {
-      const searchTerms = search.trim().replace(/[^\w\s]/g, '');
+      const searchTerms = search.trim().replace(/[^\p{L}\p{M}\p{N}\s-]/gu, '').trim();
       if (searchTerms) {
         q = q.or(`name.ilike.%${searchTerms}%,description.ilike.%${searchTerms}%`);
       }
@@ -70,7 +77,7 @@ export class ChannelsService {
     return {
       data: (channels || []) as CreatorChannel[],
       total: count || 0,
-      page,
+      page: safePage,
       limit: safeLimit,
     };
   }
@@ -131,6 +138,13 @@ export class ChannelsService {
       throw new ForbiddenException('Only creator, educator, or researcher accounts can establish broadcast channels.');
     }
 
+    if (this.creatorEligibilityService) {
+      await this.creatorEligibilityService.assertCanAuthorEducationalContent(ownerId);
+    }
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(ownerId, 'CREATE_CHANNEL');
+    }
+
     const client = this.databaseService.getClient();
     const slug = dto.slug?.trim() || this.generateSlug(dto.name);
 
@@ -188,8 +202,17 @@ export class ChannelsService {
       throw new NotFoundException(`Channel with ID '${channelId}' not found.`);
     }
 
-    if (existing.owner_id !== userId && userRole !== 'ADMIN') {
+    const verifiedAdmin =
+      userRole === 'ADMIN' && this.creatorEligibilityService?.isActiveAdminInDb
+        ? await this.creatorEligibilityService.isActiveAdminInDb(userId)
+        : userRole === 'ADMIN';
+
+    if (existing.owner_id !== userId && !verifiedAdmin) {
       throw new ForbiddenException('Only the channel owner or a platform admin can update this channel.');
+    }
+
+    if (this.creatorEligibilityService && !verifiedAdmin) {
+      await this.creatorEligibilityService.assertCanAuthorEducationalContent(existing.owner_id);
     }
 
     const updates: Record<string, unknown> = {

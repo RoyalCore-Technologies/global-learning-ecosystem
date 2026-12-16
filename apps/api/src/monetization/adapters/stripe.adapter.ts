@@ -159,6 +159,10 @@ export class StripeProviderAdapter implements PaymentProviderAdapter {
       normalizedEvent = 'payment.failed';
     } else if (eventType === 'charge.refunded' || eventType === 'refund.created' || eventType === 'refund.updated') {
       normalizedEvent = 'payment.refunded';
+    } else if (eventType === 'charge.dispute.created') {
+      normalizedEvent = 'payment.disputed';
+    } else if (eventType === 'charge.dispute.closed') {
+      normalizedEvent = dataObj.status === 'won' ? 'dispute.won' : 'dispute.lost';
     } else if (eventType === 'transfer.created' || eventType === 'payout.paid') {
       normalizedEvent = 'payout.processed';
     } else if (eventType === 'payout.failed') {
@@ -225,7 +229,10 @@ export class StripeProviderAdapter implements PaymentProviderAdapter {
       provider_transfer_id:
         refundId ||
         dataObj.transfer ||
-        (dataObj.object === 'payout' ? dataObj.id : undefined),
+        (dataObj.object === 'payout' ? dataObj.id : undefined) ||
+        (['payment.disputed', 'dispute.won', 'dispute.lost'].includes(normalizedEvent)
+          ? dataObj.charge || dataObj.payment_intent || dataObj.id
+          : undefined),
       is_partial_refund: isPartialRefund,
       refund_reason: dataObj.reason,
       timestamp: eventObj.created

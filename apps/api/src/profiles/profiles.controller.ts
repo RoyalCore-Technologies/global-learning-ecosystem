@@ -14,6 +14,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { ProfilesService } from './profiles.service.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
 
@@ -56,6 +57,7 @@ export class ProfilesController {
   }
 
   @Get(':username')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get public user profile by username' })
   @ApiResponse({ status: 200, description: 'Profile retrieved successfully' })
   @ApiResponse({ status: 404, description: 'User profile not found' })
@@ -93,13 +95,15 @@ export class ProfilesController {
   }
 
   @Get(':id/followers')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get paginated followers of a user' })
   async getFollowers(
     @Param('id') userId: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+    @CurrentUser() user?: AuthenticatedUser
   ) {
-    const result = await this.profilesService.getFollowers(userId, page, Math.min(limit, 50));
+    const result = await this.profilesService.getFollowers(userId, page, Math.min(limit, 50), user?.id);
     return {
       success: true,
       ...result,
@@ -107,13 +111,15 @@ export class ProfilesController {
   }
 
   @Get(':id/following')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get paginated users followed by a user' })
   async getFollowing(
     @Param('id') userId: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+    @CurrentUser() user?: AuthenticatedUser
   ) {
-    const result = await this.profilesService.getFollowing(userId, page, Math.min(limit, 50));
+    const result = await this.profilesService.getFollowing(userId, page, Math.min(limit, 50), user?.id);
     return {
       success: true,
       ...result,

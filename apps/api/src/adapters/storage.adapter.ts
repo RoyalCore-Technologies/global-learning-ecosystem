@@ -23,17 +23,59 @@ export interface PresignedUploadResult {
   bucketName: string;
   objectKey: string;
   uploadUrl: string;
+  requiredHeaders?: {
+    'Content-Type': string;
+    'Content-Length': string;
+  };
   expiresInSeconds: number;
   scanStatus: MalwareScanStatus;
+}
+
+export interface DownloadSignInput {
+  bucket: StorageBucketCategory;
+  objectKey: string;
+  scanStatus: MalwareScanStatus;
+  expiresInSeconds?: number;
+}
+
+export interface PresignedDownloadResult {
+  provider: 'CLOUDFLARE_R2' | 'LOCAL_MOCK';
+  bucketName: string;
+  objectKey: string;
+  downloadUrl: string;
+  expiresInSeconds: number;
 }
 
 export interface StorageProviderAdapter {
   readonly providerName: 'CLOUDFLARE_R2' | 'LOCAL_MOCK';
   createPresignedUploadUrl(
     input: UploadValidationInput,
-    expiresInSeconds?: number
+    expiresInSeconds?: number,
+    options?: { bindContentHeaders?: boolean }
   ): Promise<PresignedUploadResult>;
+  createPresignedDownloadUrl(input: DownloadSignInput): Promise<PresignedDownloadResult>;
   isDownloadAllowed(scanStatus: MalwareScanStatus): boolean;
+}
+
+const MIN_PRESIGN_TTL_SECONDS = 60;
+const MAX_PRESIGN_TTL_SECONDS = 900;
+
+function clampPresignTtl(expiresInSeconds = 300): number {
+  if (!Number.isFinite(expiresInSeconds)) return 300;
+  return Math.min(MAX_PRESIGN_TTL_SECONDS, Math.max(MIN_PRESIGN_TTL_SECONDS, Math.round(expiresInSeconds)));
+}
+
+/**
+ * Validates an existing storage object key before signing a download URL.
+ * Rejects path traversal, null bytes, leading slashes, and unexpected characters.
+ */
+export function validateObjectKey(objectKey: string): boolean {
+  if (!objectKey || objectKey.includes('\0') || objectKey.startsWith('/') || objectKey.includes('\\')) {
+    return false;
+  }
+  const segments = objectKey.split('/');
+  if (segments.length < 2) return false;
+  return segments.every((seg) => seg.length > 0 && seg !== '.' && seg !== '..' && /^[a-zA-Z0-9._-]+$/.test(seg));
 }
 
 const BUCKET_MAX_BYTES: Record<StorageBucketCategory, number> = {
@@ -131,16 +173,14 @@ export class R2StorageAdapter implements StorageProviderAdapter {
     return scanStatus === 'CLEAN';
   }
 
-  async createPresignedUploadUrl(
-    input: UploadValidationInput,
-    expiresInSeconds = 300
-  ): Promise<PresignedUploadResult> {
-    const validation = validateUploadRequest(input);
-    if (!validation.valid) {
-      throw new Error(validation.reason || 'Upload validation failed.');
-    }
-
-    const bucketName = this.bucketMap[input.bucket];
+  private signPresignedUrl(
+    method: 'PUT' | 'GET',
+    bucketName: string,
+    objectKey: string,
+    expiresInSeconds: number,
+    contentHeaders?: { contentType: string; contentLength: number }
+  ): string {
+    const safeTtl = clampPresignTtl(expiresInSeconds);
     const parsedEndpoint = new URL(this.endpoint);
     const host = parsedEndpoint.host;
     const now = new Date();
@@ -149,24 +189,34 @@ export class R2StorageAdapter implements StorageProviderAdapter {
     const region = 'auto';
     const service = 's3';
     const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-    const canonicalUri = `/${bucketName}/${validation.objectKey}`;
+    const canonicalUri = `/${bucketName}/${objectKey}`;
+
+    const signedHeaders =
+      method === 'PUT' && contentHeaders
+        ? 'content-length;content-type;host'
+        : 'host';
+
+    const canonicalHeaders =
+      method === 'PUT' && contentHeaders
+        ? `content-length:${contentHeaders.contentLength}\ncontent-type:${contentHeaders.contentType}\nhost:${host}\n`
+        : `host:${host}\n`;
 
     const queryParams = new URLSearchParams({
       'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
       'X-Amz-Credential': `${this.accessKeyId}/${credentialScope}`,
       'X-Amz-Date': amzDate,
-      'X-Amz-Expires': String(expiresInSeconds),
-      'X-Amz-SignedHeaders': 'host',
+      'X-Amz-Expires': String(safeTtl),
+      'X-Amz-SignedHeaders': signedHeaders,
     });
     queryParams.sort();
     const canonicalQueryString = queryParams.toString();
 
     const canonicalRequest = [
-      'PUT',
+      method,
       canonicalUri,
       canonicalQueryString,
-      `host:${host}\n`,
-      'host',
+      canonicalHeaders,
+      signedHeaders,
       'UNSIGNED-PAYLOAD',
     ].join('\n');
 
@@ -189,15 +239,62 @@ export class R2StorageAdapter implements StorageProviderAdapter {
       .update(stringToSign)
       .digest('hex');
 
-    const uploadUrl = `${parsedEndpoint.origin}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
+    return `${parsedEndpoint.origin}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
+  }
+
+  async createPresignedUploadUrl(
+    input: UploadValidationInput,
+    expiresInSeconds = 300,
+    options?: { bindContentHeaders?: boolean }
+  ): Promise<PresignedUploadResult> {
+    const validation = validateUploadRequest(input);
+    if (!validation.valid) {
+      throw new Error(validation.reason || 'Upload validation failed.');
+    }
+
+    const safeTtl = clampPresignTtl(expiresInSeconds);
+    const bucketName = this.bucketMap[input.bucket];
+    const contentHeaders = options?.bindContentHeaders
+      ? { contentType: input.mimeType, contentLength: input.sizeBytes }
+      : undefined;
+    const uploadUrl = this.signPresignedUrl('PUT', bucketName, validation.objectKey, safeTtl, contentHeaders);
 
     return {
       provider: 'CLOUDFLARE_R2',
       bucketName,
       objectKey: validation.objectKey,
       uploadUrl,
-      expiresInSeconds,
+      ...(options?.bindContentHeaders
+        ? {
+            requiredHeaders: {
+              'Content-Type': input.mimeType,
+              'Content-Length': String(input.sizeBytes),
+            },
+          }
+        : {}),
+      expiresInSeconds: safeTtl,
       scanStatus: 'PENDING_SCAN',
+    };
+  }
+
+  async createPresignedDownloadUrl(input: DownloadSignInput): Promise<PresignedDownloadResult> {
+    if (!this.isDownloadAllowed(input.scanStatus)) {
+      throw new Error(`Download blocked: object scanStatus is '${input.scanStatus}' (must be CLEAN).`);
+    }
+    if (!validateObjectKey(input.objectKey)) {
+      throw new Error('Download blocked: invalid object key.');
+    }
+
+    const safeTtl = clampPresignTtl(input.expiresInSeconds);
+    const bucketName = this.bucketMap[input.bucket];
+    const downloadUrl = this.signPresignedUrl('GET', bucketName, input.objectKey, safeTtl);
+
+    return {
+      provider: 'CLOUDFLARE_R2',
+      bucketName,
+      objectKey: input.objectKey,
+      downloadUrl,
+      expiresInSeconds: safeTtl,
     };
   }
 }
@@ -218,14 +315,34 @@ export class LocalMockStorageAdapter implements StorageProviderAdapter {
       throw new Error(validation.reason || 'Upload validation failed.');
     }
 
+    const safeTtl = clampPresignTtl(expiresInSeconds);
     const bucketName = `learnova-local-${input.bucket}`;
     return {
       provider: 'LOCAL_MOCK',
       bucketName,
       objectKey: validation.objectKey,
       uploadUrl: `http://127.0.0.1:4000/mock-storage/${bucketName}/${validation.objectKey}`,
-      expiresInSeconds,
+      expiresInSeconds: safeTtl,
       scanStatus: 'PENDING_SCAN',
+    };
+  }
+
+  async createPresignedDownloadUrl(input: DownloadSignInput): Promise<PresignedDownloadResult> {
+    if (!this.isDownloadAllowed(input.scanStatus)) {
+      throw new Error(`Download blocked: object scanStatus is '${input.scanStatus}' (must be CLEAN).`);
+    }
+    if (!validateObjectKey(input.objectKey)) {
+      throw new Error('Download blocked: invalid object key.');
+    }
+
+    const safeTtl = clampPresignTtl(input.expiresInSeconds);
+    const bucketName = `learnova-local-${input.bucket}`;
+    return {
+      provider: 'LOCAL_MOCK',
+      bucketName,
+      objectKey: input.objectKey,
+      downloadUrl: `http://127.0.0.1:4000/mock-storage/${bucketName}/${input.objectKey}`,
+      expiresInSeconds: safeTtl,
     };
   }
 }
@@ -236,6 +353,7 @@ export function createStorageAdapter(
   const endpoint = env.STORAGE_ENDPOINT?.trim();
   const accessKeyId = env.STORAGE_ACCESS_KEY_ID?.trim();
   const secretAccessKey = env.STORAGE_SECRET_ACCESS_KEY?.trim();
+  const storageRequired = env.STORAGE_REQUIRED === 'true';
 
   if (
     endpoint &&
@@ -250,6 +368,12 @@ export function createStorageAdapter(
       courses: env.STORAGE_BUCKET_COURSES || 'learnova-staging-courses',
       submissions: env.STORAGE_BUCKET_SUBMISSIONS || 'learnova-staging-submissions',
     });
+  }
+
+  if (storageRequired) {
+    throw new Error(
+      'FATAL CONFIGURATION ERROR: STORAGE_REQUIRED=true requires valid Cloudflare R2 storage credentials.'
+    );
   }
 
   return new LocalMockStorageAdapter();

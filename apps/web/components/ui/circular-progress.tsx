@@ -24,14 +24,14 @@ export function CircularProgress({
   className,
   ...props
 }: CircularProgressProps) {
-  // Safe number clamping: handles NaN, null, negative, overflow
   const numericValue = typeof value === 'number' && !isNaN(value) ? value : 0;
   const safeMax = typeof max === 'number' && !isNaN(max) && max > 0 ? max : 100;
   const percentage = Math.min(Math.max(Math.round((numericValue / safeMax) * 100), 0), 100);
 
-  const dimension = typeof size === 'number'
-    ? size
-    : { sm: 32, md: 48, lg: 64, xl: 96 }[size] || 48;
+  const dimension =
+    typeof size === 'number'
+      ? size
+      : { sm: 32, md: 48, lg: 64, xl: 96 }[size] || 48;
 
   const strokeWidth = customStrokeWidth ?? Math.max(Math.round(dimension / 10), 3);
   const radius = (dimension - strokeWidth) / 2;
@@ -39,11 +39,11 @@ export function CircularProgress({
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
 
   const strokeColors = {
-    indigo: 'text-brand-indigo-500',
-    emerald: 'text-emerald-500',
-    cyan: 'text-brand-cyan-400',
-    amber: 'text-amber-400',
-    violet: 'text-brand-violet-500',
+    indigo: 'text-brand-600 dark:text-brand-400',
+    emerald: 'text-emerald-600 dark:text-emerald-500',
+    cyan: 'text-brand-cyan-600 dark:text-brand-cyan-400',
+    amber: 'text-amber-500 dark:text-amber-400',
+    violet: 'text-brand-violet-600 dark:text-brand-violet-500',
   }[colorScheme];
 
   return (
@@ -64,7 +64,6 @@ export function CircularProgress({
         className="rotate-[-90deg] overflow-visible"
         aria-hidden="true"
       >
-        {/* Background track */}
         <circle
           cx={dimension / 2}
           cy={dimension / 2}
@@ -73,7 +72,6 @@ export function CircularProgress({
           className="stroke-surface-border text-surface-subtle"
           fill="none"
         />
-        {/* Active progress indicator */}
         <circle
           cx={dimension / 2}
           cy={dimension / 2}
@@ -92,7 +90,7 @@ export function CircularProgress({
       {showLabel && (
         <span
           className={cn(
-            'absolute inset-0 flex items-center justify-center font-bold tracking-tight text-white',
+            'absolute inset-0 flex items-center justify-center font-bold tracking-tight text-foreground',
             dimension <= 36 ? 'text-[9px]' : dimension <= 52 ? 'text-xs' : 'text-sm',
             labelClassName
           )}

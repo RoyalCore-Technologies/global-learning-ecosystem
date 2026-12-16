@@ -47,4 +47,24 @@ describe('DEFECT-P4C-03: Locale-Aware Monetization Formatting', () => {
       expect(nonUsd).toMatch(/(€|EUR)/);
     }
   });
+
+  it('respects ISO 4217 zero-decimal (JPY), three-decimal (BHD), and negative minor-unit adjustments', () => {
+    // JPY has 0 decimals: 5000 minor units must display 5,000, not 50
+    const jpyEn = formatMonetaryAmount(5000, 'JPY', 'en');
+    expect(jpyEn).toMatch(/5,?000/);
+    expect(jpyEn).not.toMatch(/50(\D|$)/);
+
+    const jpyJa = formatMonetaryAmount(5000, 'JPY', 'ja');
+    expect(jpyJa).toMatch(/5,?000/);
+
+    // BHD has 3 decimals: 1500 minor units -> 1.500 / 1.5
+    const bhdEn = formatMonetaryAmount(1500, 'BHD', 'en');
+    expect(bhdEn).toContain('1.5');
+    expect(bhdEn).toContain('BHD');
+
+    // Negative ledger minor-unit adjustments must not throw
+    const negUsd = formatMonetaryAmount(-2950, 'USD', 'en');
+    expect(negUsd).toContain('29.5');
+    expect(negUsd).toMatch(/-/);
+  });
 });

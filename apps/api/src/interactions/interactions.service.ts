@@ -4,8 +4,12 @@ import {
   ForbiddenException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { normalizePagination } from '../common/pagination.util.js';
+import { SafetyPolicyService } from '../safety/safety-policy.service.js';
 import { UserRole, type InteractionType } from '@platform/types';
 import type { ToggleBookmarkDto } from './dto/toggle-bookmark.dto.js';
 import type { Bookmark } from '@platform/types';
@@ -14,7 +18,10 @@ import type { Bookmark } from '@platform/types';
 export class InteractionsService {
   private readonly logger = new Logger(InteractionsService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
+  ) {}
 
   /**
    * Toggles an interaction on an educational post.
@@ -46,12 +53,18 @@ export class InteractionsService {
     // 2. Verify target post exists and is published
     const { data: post, error: postErr } = await client
       .from('posts')
-      .select('id, status, upvote_count')
+      .select('id, author_id, status, upvote_count')
       .eq('id', postId)
       .single();
 
     if (postErr || !post) {
       throw new NotFoundException('Knowledge post not found.');
+    }
+
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(userId, 'FOLLOW_USER', {
+        targetUserId: post.author_id || undefined,
+      });
     }
 
     // 3. Check existing interaction
@@ -172,8 +185,7 @@ export class InteractionsService {
     limit: number = 20
   ): Promise<{ data: Bookmark[]; total: number; page: number; limit: number }> {
     const client = this.databaseService.getClient();
-    const from = (page - 1) * limit;
-    const to = from + limit - 1;
+    const { page: safePage, limit: safeLimit, from, to } = normalizePagination(page, limit, 20, 50);
 
     const { data: bookmarks, count, error } = await client
       .from('bookmarks')
@@ -193,8 +205,8 @@ export class InteractionsService {
     return {
       data: (bookmarks || []) as Bookmark[],
       total: count || 0,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 }

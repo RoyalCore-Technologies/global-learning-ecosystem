@@ -3,9 +3,14 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { useToast } from '@/components/ui/toast';
+import { apiClient, ApiError } from '@/lib/api-client';
+import { useI18n } from '@/lib/i18n';
+import { isDemoModeActive } from '@/lib/demo/demo-service';
+import type { Community } from '@platform/types';
 import {
   Users,
   CheckCircle2,
@@ -18,8 +23,6 @@ import {
   Lock,
   BookOpen,
   AlertCircle,
-  HelpCircle,
-  Layers,
 } from 'lucide-react';
 
 export type VisibilityType = 'PUBLIC' | 'RESTRICTED' | 'PRIVATE';
@@ -51,9 +54,12 @@ const DEFAULT_RULES = [
 
 export default function CreateCommunityWizardPage() {
   const router = useRouter();
+  const toast = useToast();
+  const { t, translateError } = useI18n();
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [slugError, setSlugError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<CommunityFormData>({
     name: '',
@@ -62,7 +68,8 @@ export default function CreateCommunityWizardPage() {
     category: 'COMPUTER_SCIENCE',
     visibility: 'PUBLIC',
     minAge: 13,
-    welcomeMessage: 'Welcome to our academic research guild! Feel free to introduce your background.',
+    welcomeMessage:
+      'Welcome to our academic research guild! Feel free to introduce your background.',
     rules: DEFAULT_RULES,
     channels: DEFAULT_CHANNELS,
   });
@@ -78,7 +85,7 @@ export default function CreateCommunityWizardPage() {
       slug: generatedSlug,
     }));
     if (generatedSlug === 'distributed-consensus' || generatedSlug === 'computational-optics') {
-      setSlugError('This slug is already reserved by an existing guild.');
+      setSlugError(t('communities.slugReservedError'));
     } else {
       setSlugError(null);
     }
@@ -97,54 +104,91 @@ export default function CreateCommunityWizardPage() {
   };
 
   const handleSubmit = async () => {
+    setSubmitError(null);
     setIsSubmitting(true);
-    // Simulate creation latency
-    await new Promise((r) => setTimeout(r, 600));
-    setIsSubmitting(false);
-    router.push(`/communities/${formData.slug || 'new-guild'}`);
+
+    try {
+      const descriptionWithContext = [
+        formData.description.trim(),
+        formData.welcomeMessage.trim() ? `Welcome: ${formData.welcomeMessage.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const res = await apiClient<Community>('communities', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          slug: formData.slug.trim(),
+          description: descriptionWithContext || undefined,
+          is_private: formData.visibility !== 'PUBLIC',
+        }),
+      });
+
+      if (res.success && res.data?.slug) {
+        toast.success(t('communities.launchToast', { name: res.data.name }));
+        router.push(`/communities/${res.data.slug}`);
+        return;
+      }
+
+      if (isDemoModeActive()) {
+        router.push(`/communities/${formData.slug || 'computational-optics'}`);
+        return;
+      }
+
+      setSubmitError(t('communities.confirmCreateError'));
+    } catch (err) {
+      setSubmitError(
+        err instanceof ApiError
+          ? translateError(err.code, err.message)
+          : err instanceof Error
+          ? err.message
+          : t('communities.confirmCreateError')
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <AppShell>
       <div className="max-w-3xl mx-auto space-y-6 pb-20">
-        {/* Wizard Header */}
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-brand-indigo-400 uppercase tracking-wider mb-1">
-            <Sparkles className="w-4 h-4" /> Community Creation Wizard
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary uppercase tracking-wider mb-1">
+            <Sparkles className="w-4 h-4" /> {t('communities.wizardBadge')}
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">
-            Launch an Academic Guild or Study Circle
+          <h1 className="text-2xl font-bold text-foreground tracking-tight">
+            {t('communities.wizardTitle')}
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Build a safe, collaborative space for research, peer problem-solving, and study sessions.
+          <p className="text-xs text-muted-foreground mt-1">
+            {t('communities.wizardSubtitle')}
           </p>
         </div>
 
-        {/* Step Indicator */}
-        <div className="grid grid-cols-4 gap-2 border-b border-surface-border/60 pb-4 text-xs font-medium">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-b border-surface-border pb-4 text-xs font-medium">
           {[
-            { step: 1, title: 'Identity' },
-            { step: 2, title: 'Branding' },
-            { step: 3, title: 'Governance' },
-            { step: 4, title: 'Preview & Launch' },
+            { step: 1, title: t('communities.stepIdentity') },
+            { step: 2, title: t('communities.stepBranding') },
+            { step: 3, title: t('communities.stepGovernance') },
+            { step: 4, title: t('communities.stepPreview') },
           ].map((item) => (
             <div
               key={item.step}
               className={`flex items-center gap-2 p-2 rounded-xl transition ${
                 currentStep === item.step
-                  ? 'bg-brand-indigo-950/60 text-brand-indigo-300 border border-brand-indigo-500/40'
+                  ? 'bg-blue-50 text-brand-700 border border-blue-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500/40'
                   : currentStep > item.step
-                  ? 'text-emerald-400'
-                  : 'text-slate-500'
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-muted-foreground'
               }`}
             >
               <div
-                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
                   currentStep === item.step
-                    ? 'bg-brand-indigo-600 text-white'
+                    ? 'bg-primary text-primary-foreground'
                     : currentStep > item.step
                     ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-800 text-slate-400'
+                    : 'bg-surface-subtle text-muted-foreground'
                 }`}
               >
                 {currentStep > item.step ? '✓' : item.step}
@@ -154,216 +198,267 @@ export default function CreateCommunityWizardPage() {
           ))}
         </div>
 
-        {/* Step 1: Identity & Slug */}
+        {submitError && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-500/30 dark:text-rose-300 text-xs flex items-center gap-2"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{submitError}</span>
+          </div>
+        )}
+
         {currentStep === 1 && (
-          <Card className="p-6 space-y-4 border-slate-800 bg-slate-900/80">
-            <h3 className="text-base font-semibold text-white flex items-center gap-2">
-              <Users className="w-5 h-5 text-brand-indigo-400" /> Guild Name & URL Slug
-            </h3>
+          <Card className="p-6 space-y-4">
+            <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <Users className="w-5 h-5 text-primary" /> {t('communities.guildIdentityHeading')}
+            </h2>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Community / Guild Name *
+              <label
+                htmlFor="wizard-name"
+                className="block text-xs font-semibold text-foreground-secondary mb-1.5"
+              >
+                {t('communities.guildNameLabel')}
               </label>
               <input
+                id="wizard-name"
                 type="text"
+                dir="auto"
                 value={formData.name}
                 onChange={(e) => handleNameChange(e.target.value)}
-                placeholder="e.g. Distributed Consensus & Raft Research Guild"
-                className="w-full h-10 px-3.5 rounded-xl bg-slate-800/60 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-indigo-500"
+                placeholder={t('communities.guildNamePlaceholder')}
+                className="w-full h-10 px-3.5 rounded-xl bg-surface-card border border-surface-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Unique Web Identifier (URL Slug) *
+              <label
+                htmlFor="wizard-slug"
+                className="block text-xs font-semibold text-foreground-secondary mb-1.5"
+              >
+                {t('communities.guildSlugLabel')}
               </label>
-              <div className="flex items-center">
-                <span className="h-10 px-3 bg-slate-800 rounded-s-xl border border-e-0 border-slate-700/80 text-xs text-slate-400 flex items-center">
+              <div className="flex items-center" dir="ltr">
+                <span className="h-10 px-3 bg-surface-subtle rounded-s-xl border border-e-0 border-surface-border text-xs text-muted-foreground flex items-center">
                   /communities/
                 </span>
                 <input
+                  id="wizard-slug"
                   type="text"
                   value={formData.slug}
                   onChange={(e) => {
-                    setFormData((prev) => ({ ...prev, slug: e.target.value }));
+                    setFormData((prev) => ({
+                      ...prev,
+                      slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                    }));
                     setSlugError(null);
                   }}
-                  placeholder="distributed-consensus"
-                  className="flex-1 h-10 px-3 rounded-e-xl bg-slate-800/60 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-indigo-500 font-mono"
+                  placeholder="distributed-consensus-guild"
+                  className="flex-1 h-10 px-3 rounded-e-xl bg-surface-card border border-surface-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary font-mono"
                 />
               </div>
               {slugError && (
-                <p className="text-xs text-rose-400 mt-1 flex items-center gap-1">
+                <p className="text-xs text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1">
                   <AlertCircle className="w-3.5 h-3.5" /> {slugError}
                 </p>
               )}
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Academic Category
+              <label
+                htmlFor="wizard-category"
+                className="block text-xs font-semibold text-foreground-secondary mb-1.5"
+              >
+                {t('communities.academicCategoryLabel')}
               </label>
               <select
+                id="wizard-category"
                 value={formData.category}
                 onChange={(e) => setFormData((prev) => ({ ...prev, category: e.target.value }))}
-                className="w-full h-10 px-3.5 rounded-xl bg-slate-800/60 border border-slate-700/80 text-sm text-white focus:outline-none focus:border-brand-indigo-500"
+                className="w-full h-10 px-3.5 rounded-xl bg-surface-card border border-surface-border text-sm text-foreground focus:outline-none focus:border-primary"
               >
-                <option value="COMPUTER_SCIENCE">Computer Science & Algorithms</option>
-                <option value="PHYSICS">Physics & Quantum Mechanics</option>
-                <option value="MATHEMATICS">Pure & Applied Mathematics</option>
-                <option value="BIOLOGY">Computational Biology & Genetics</option>
-                <option value="ENGINEERING">Electrical & Systems Engineering</option>
+                <option value="COMPUTER_SCIENCE">{t('communities.catCs')}</option>
+                <option value="PHYSICS">{t('communities.catPhysics')}</option>
+                <option value="MATHEMATICS">{t('communities.catMath')}</option>
+                <option value="BIOLOGY">{t('communities.catBio')}</option>
+                <option value="ENGINEERING">{t('communities.catEng')}</option>
               </select>
             </div>
           </Card>
         )}
 
-        {/* Step 2: Branding & Description */}
         {currentStep === 2 && (
-          <Card className="p-6 space-y-4 border-slate-800 bg-slate-900/80">
-            <h3 className="text-base font-semibold text-white flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-brand-indigo-400" /> Mission & Welcome Message
-            </h3>
+          <Card className="p-6 space-y-4">
+            <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <BookOpen className="w-5 h-5 text-primary" /> {t('communities.missionHeading')}
+            </h2>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Mission Statement / Description
+              <label
+                htmlFor="wizard-desc"
+                className="block text-xs font-semibold text-foreground-secondary mb-1.5"
+              >
+                {t('communities.missionLabel')}
               </label>
               <textarea
+                id="wizard-desc"
                 rows={3}
+                dir="auto"
                 value={formData.description}
                 onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder="Describe the research goals, core academic topics, and target scholar audience..."
-                className="w-full p-3 rounded-xl bg-slate-800/60 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-indigo-500"
+                placeholder={t('communities.missionPlaceholder')}
+                className="w-full p-3 rounded-xl bg-surface-card border border-surface-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                New Member Welcome Message
+              <label
+                htmlFor="wizard-welcome"
+                className="block text-xs font-semibold text-foreground-secondary mb-1.5"
+              >
+                {t('communities.welcomeLabel')}
               </label>
               <textarea
+                id="wizard-welcome"
                 rows={2}
+                dir="auto"
                 value={formData.welcomeMessage}
-                onChange={(e) => setFormData((prev) => ({ ...prev, welcomeMessage: e.target.value }))}
-                className="w-full p-3 rounded-xl bg-slate-800/60 border border-slate-700/80 text-sm text-white focus:outline-none focus:border-brand-indigo-500"
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, welcomeMessage: e.target.value }))
+                }
+                className="w-full p-3 rounded-xl bg-surface-card border border-surface-border text-sm text-foreground focus:outline-none focus:border-primary"
               />
             </div>
           </Card>
         )}
 
-        {/* Step 3: Governance & Safety */}
         {currentStep === 3 && (
-          <Card className="p-6 space-y-4 border-slate-800 bg-slate-900/80">
-            <h3 className="text-base font-semibold text-white flex items-center gap-2">
-              <Shield className="w-5 h-5 text-emerald-400" /> Governance, Privacy & Child Safety
-            </h3>
+          <Card className="p-6 space-y-4">
+            <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> {t('communities.governanceHeading')}
+            </h2>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-2">
-                Visibility & Access Tier
-              </label>
+              <span className="block text-xs font-semibold text-foreground-secondary mb-2">
+                {t('communities.visibilityLabel')}
+              </span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
                   {
                     type: 'PUBLIC' as VisibilityType,
-                    icon: <Globe className="w-4 h-4 text-emerald-400" />,
-                    title: 'Public Guild',
-                    desc: 'Open to all verified scholars. Searchable in global index.',
+                    icon: <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+                    title: t('communities.publicGuildTitle'),
+                    desc: t('communities.publicGuildDesc'),
                   },
                   {
                     type: 'RESTRICTED' as VisibilityType,
-                    icon: <Shield className="w-4 h-4 text-amber-400" />,
-                    title: 'Moderated Application',
-                    desc: 'Visible in search; joining requires moderator approval.',
+                    icon: <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+                    title: t('communities.restrictedGuildTitle'),
+                    desc: t('communities.restrictedGuildDesc'),
                   },
                   {
                     type: 'PRIVATE' as VisibilityType,
-                    icon: <Lock className="w-4 h-4 text-rose-400" />,
-                    title: 'Private Research',
-                    desc: 'Invite-only. Hidden from global search index.',
+                    icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+                    title: t('communities.privateGuildTitle'),
+                    desc: t('communities.privateGuildDesc'),
                   },
                 ].map((vis) => (
-                  <div
+                  <button
                     key={vis.type}
+                    type="button"
+                    aria-pressed={formData.visibility === vis.type}
                     onClick={() => setFormData((prev) => ({ ...prev, visibility: vis.type }))}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition ${
+                    className={`p-3.5 rounded-xl border text-start transition ${
                       formData.visibility === vis.type
-                        ? 'bg-brand-indigo-950/60 border-brand-indigo-500'
-                        : 'bg-slate-800/40 border-slate-800 hover:border-slate-700'
+                        ? 'bg-blue-50 border-primary dark:bg-indigo-950/60 shadow-sm'
+                        : 'bg-surface-elevated border-surface-border hover:border-surface-border-hover'
                     }`}
                   >
                     <div className="flex items-center gap-2 mb-1">
                       {vis.icon}
-                      <span className="font-semibold text-xs text-white">{vis.title}</span>
+                      <span className="font-semibold text-xs text-foreground">{vis.title}</span>
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-normal">{vis.desc}</p>
-                  </div>
+                    <p className="text-[11px] text-muted-foreground leading-normal">{vis.desc}</p>
+                  </button>
                 ))}
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Default Channels Provisioned
-              </label>
+              <span className="block text-xs font-semibold text-foreground-secondary mb-1.5">
+                {t('communities.defaultChannelsLabel')}
+              </span>
               <div className="flex flex-wrap gap-2">
                 {formData.channels.map((chan) => (
-                  <Badge key={chan} variant="outline" className="text-xs bg-slate-800">
-                    <Hash className="w-3 h-3 me-1 text-brand-indigo-400" />
+                  <Badge key={chan} variant="secondary" className="text-xs">
+                    <Hash className="w-3 h-3 me-1 text-primary" />
                     {chan}
                   </Badge>
                 ))}
               </div>
             </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-foreground-secondary mb-1.5">
+                {t('communities.charterStandardsLabel')}
+              </span>
+              <ul className="list-disc list-inside text-xs text-muted-foreground space-y-1">
+                {formData.rules.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </div>
           </Card>
         )}
 
-        {/* Step 4: Preview & Launch */}
         {currentStep === 4 && (
-          <Card className="p-6 space-y-4 border-slate-800 bg-slate-900/80">
-            <h3 className="text-base font-semibold text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-brand-indigo-400" /> Final Inspection & Launch
-            </h3>
+          <Card className="p-6 space-y-4">
+            <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-primary" /> {t('communities.finalInspectionHeading')}
+            </h2>
 
-            {/* Live Community Card Preview */}
-            <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/60 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 rounded-xl border border-surface-border bg-surface-elevated space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-base font-bold text-white">{formData.name || 'Untitled Guild'}</h4>
-                  <p className="text-xs text-slate-400 font-mono">/communities/{formData.slug}</p>
+                  <h3 dir="auto" className="text-base font-bold text-foreground">
+                    {formData.name || t('communities.stepIdentity')}
+                  </h3>
+                  <p className="text-xs text-muted-foreground font-mono" dir="ltr">
+                    /communities/{formData.slug}
+                  </p>
                 </div>
                 <Badge variant="default">{formData.visibility}</Badge>
               </div>
 
-              <p className="text-xs text-slate-300">{formData.description || 'No description provided.'}</p>
+              <p dir="auto" className="text-xs text-foreground-secondary">
+                {formData.description || t('communities.noCharterDesc')}
+              </p>
 
-              <div className="flex items-center gap-4 text-xs text-slate-400 pt-2 border-t border-slate-850">
-                <span>Category: {formData.category}</span>
-                <span>Channels: {formData.channels.length}</span>
-                <span>Min Age: {formData.minAge}+</span>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground pt-2 border-t border-surface-border">
+                <span>{formData.category}</span>
+                <span>{formData.channels.length}</span>
+                <span>{formData.minAge}+</span>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30 text-xs text-emerald-300 flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-950/20 dark:border-emerald-500/30 dark:text-emerald-300 text-xs flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>
-                All academic governance and DPDP child-safety checks satisfied. Ready to provision.
+                {t('communities.safetyReadyNotice')}
               </span>
             </div>
           </Card>
         )}
 
-        {/* Controls */}
-        <div className="flex items-center justify-between pt-4 border-t border-surface-border/60">
+        <div className="flex items-center justify-between pt-4 border-t border-surface-border">
           <Button
-            variant="ghost"
+            variant="outline"
             onClick={handlePrev}
             disabled={currentStep === 1}
-            leftIcon={<ArrowLeft className="w-4 h-4" />}
+            leftIcon={<ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
           >
-            Previous
+            {t('communities.wizardPrev')}
           </Button>
 
           {currentStep < 4 ? (
@@ -371,18 +466,18 @@ export default function CreateCommunityWizardPage() {
               variant="primary"
               onClick={handleNext}
               disabled={currentStep === 1 && (!formData.name.trim() || !!slugError)}
-              rightIcon={<ArrowRight className="w-4 h-4" />}
+              rightIcon={<ArrowRight className="w-4 h-4 rtl:rotate-180" />}
             >
-              Continue &rarr;
+              {t('communities.wizardContinue')}
             </Button>
           ) : (
             <Button
               variant="primary"
               onClick={handleSubmit}
-              disabled={isSubmitting}
+              isLoading={isSubmitting}
               leftIcon={<Sparkles className="w-4 h-4" />}
             >
-              {isSubmitting ? 'Provisioning Circle...' : 'Confirm & Launch Community'}
+              {isSubmitting ? t('communities.wizardProvisioning') : t('communities.wizardLaunch')}
             </Button>
           )}
         </div>

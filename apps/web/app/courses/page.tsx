@@ -8,27 +8,25 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
+import { Pagination } from '@/components/ui/pagination';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { apiClient, ApiError } from '@/lib/api-client';
-import { useI18n } from '@/lib/i18n';
-import { SUPPORTED_LANGUAGES, type Course, type CourseLevel, type ContentTier } from '@platform/types';
+import { useI18n, formatMonetaryAmount } from '@/lib/i18n';
+import { SUPPORTED_LANGUAGES, type Course } from '@platform/types';
 import {
   GraduationCap,
-  Clock,
   BookOpen,
   Users,
   Star,
   Search,
   Filter,
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   CheckCircle2,
   Globe,
 } from 'lucide-react';
 
 export default function CoursesPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -130,27 +128,27 @@ export default function CoursesPage() {
         {/* Navigation Breadcrumbs */}
         <Breadcrumbs
           items={[
-            { label: 'Home', href: '/dashboard' },
-            { label: 'Courses' },
+            { label: t('nav.dashboard'), href: '/dashboard' },
+            { label: t('nav.courses') },
           ]}
         />
 
         {/* Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-surface-border/60">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-surface-border/80">
           <div>
-            <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <GraduationCap className="w-6 h-6 text-brand-indigo-400" /> Structured Courses &amp; Tracks
+            <h1 className="text-2xl font-bold text-foreground tracking-tight flex items-center gap-2">
+              <GraduationCap className="w-6 h-6 text-primary" /> {t('courses.catalogTitle')}
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
-              Milestone-driven curriculum verified by university educators and industry researchers.
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('courses.catalogSubtitle')}
             </p>
           </div>
 
           <div className="flex items-center gap-3">
             {myEnrollmentCount !== null && (
               <Link href="/dashboard">
-                <Button size="sm" variant="secondary" leftIcon={<CheckCircle2 className="w-4 h-4 text-emerald-400" />}>
-                  My Enrolled Tracks ({myEnrollmentCount})
+                <Button size="sm" variant="secondary" leftIcon={<CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}>
+                  {t('courses.myEnrolledTracks', { count: myEnrollmentCount })}
                 </Button>
               </Link>
             )}
@@ -158,64 +156,64 @@ export default function CoursesPage() {
         </div>
 
         {/* Search & Filter Toolbar */}
-        <div className="p-4 rounded-2xl bg-surface-card/60 border border-surface-border/70 backdrop-blur-sm space-y-3">
+        <div className="p-4 rounded-2xl bg-surface-card border border-surface-border shadow-sm space-y-3">
           <div className="flex flex-col md:flex-row gap-3">
             {/* Search Input */}
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-muted-foreground absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
               <input
                 type="text"
-                placeholder="Search tracks by keyword, topic, or protocol (e.g., Consensus, Raft)..."
+                placeholder={t('topNav.searchPlaceholder')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full h-10 pl-10 pr-4 rounded-xl bg-surface-elevated/70 border border-surface-border text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-indigo-500 focus:ring-1 focus:ring-brand-indigo-500 transition-all"
+                className="w-full h-10 ps-10 pe-16 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 hover:text-white"
+                  className="absolute end-3 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
-                  Clear
+                  {t('common.cancel')}
                 </button>
               )}
             </div>
 
             {/* Level Filter */}
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400 hidden sm:inline flex items-center gap-1">
-                <Filter className="w-3.5 h-3.5" /> Level:
+              <span className="text-xs text-muted-foreground hidden sm:inline-flex items-center gap-1">
+                <Filter className="w-3.5 h-3.5" /> {t('courses.level')}:
               </span>
               <select
-                aria-label="Filter courses by difficulty level"
+                aria-label={t('courses.level')}
                 value={selectedLevel}
                 onChange={(e) => {
                   setSelectedLevel(e.target.value);
                   setPage(1);
                 }}
-                className="h-10 px-3 rounded-xl bg-surface-elevated/70 border border-surface-border text-xs text-slate-200 focus:outline-none focus:border-brand-indigo-500"
+                className="h-10 px-3 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               >
-                <option value="ALL">All Levels</option>
-                <option value="BEGINNER">Beginner</option>
-                <option value="INTERMEDIATE">Intermediate</option>
-                <option value="ADVANCED">Advanced</option>
+                <option value="ALL">{t('courses.allLevels')}</option>
+                <option value="BEGINNER">{t('courses.beginner')}</option>
+                <option value="INTERMEDIATE">{t('courses.intermediate')}</option>
+                <option value="ADVANCED">{t('courses.advanced')}</option>
               </select>
             </div>
 
             {/* Tier Filter */}
             <div className="flex items-center gap-2">
               <select
-                aria-label="Filter courses by pricing tier"
+                aria-label={t('courses.filterByTier')}
                 value={selectedTier}
                 onChange={(e) => {
                   setSelectedTier(e.target.value);
                   setPage(1);
                 }}
-                className="h-10 px-3 rounded-xl bg-surface-elevated/70 border border-surface-border text-xs text-slate-200 focus:outline-none focus:border-brand-indigo-500"
+                className="h-10 px-3 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               >
-                <option value="ALL">All Tiers</option>
-                <option value="FREE">Free Track</option>
-                <option value="PREMIUM">Premium Track</option>
+                <option value="ALL">{t('courses.allTiers')}</option>
+                <option value="FREE">{t('courses.freeTrack')}</option>
+                <option value="PREMIUM">{t('courses.premiumTrack')}</option>
               </select>
             </div>
 
@@ -228,7 +226,7 @@ export default function CoursesPage() {
                   setSelectedContentLanguage(e.target.value);
                   setPage(1);
                 }}
-                className="h-10 px-3 rounded-xl bg-surface-elevated/70 border border-surface-border text-xs text-slate-200 focus:outline-none focus:border-brand-indigo-500"
+                className="h-10 px-3 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               >
                 <option value="ALL">{t('courses.allLanguages')}</option>
                 {SUPPORTED_LANGUAGES.map((lang) => (
@@ -242,8 +240,8 @@ export default function CoursesPage() {
         </div>
 
         {/* Independent Language Notice Callout */}
-        <div className="p-3 rounded-xl bg-brand-indigo-950/30 border border-brand-indigo-500/20 text-xs text-brand-indigo-300 flex items-center gap-2">
-          <Globe className="w-4 h-4 shrink-0 text-brand-indigo-400" />
+        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800 dark:bg-indigo-950/30 dark:border-indigo-500/20 dark:text-indigo-300 flex items-center gap-2">
+          <Globe className="w-4 h-4 shrink-0 text-blue-600 dark:text-indigo-400" />
           <span>{t('courses.independentLanguageNotice')}</span>
         </div>
 
@@ -273,21 +271,22 @@ export default function CoursesPage() {
         ) : error ? (
           /* Error State */
           <ErrorState
-            title="Failed to Load Courses"
+            title={t('courses.loadErrorTitle')}
             message={error}
             onRetry={fetchCourses}
+            retryLabel={t('common.retryRequest')}
           />
         ) : courses.length === 0 ? (
           /* Empty State */
           <EmptyState
             icon={BookOpen}
-            title="No Courses Found"
+            title={t('courses.emptyTitle')}
             description={
               debouncedSearch || selectedLevel !== 'ALL' || selectedTier !== 'ALL'
-                ? 'No published tracks matched your active filters. Try broadening your search or resetting filters.'
-                : 'There are no published courses available in the catalog at this time.'
+                ? t('courses.emptyFilteredDesc')
+                : t('courses.emptyDefaultDesc')
             }
-            actionLabel={debouncedSearch || selectedLevel !== 'ALL' || selectedTier !== 'ALL' ? 'Reset Filters' : undefined}
+            actionLabel={debouncedSearch || selectedLevel !== 'ALL' || selectedTier !== 'ALL' ? t('courses.resetFilters') : undefined}
             onAction={debouncedSearch || selectedLevel !== 'ALL' || selectedTier !== 'ALL' ? handleResetFilters : undefined}
           />
         ) : (
@@ -298,82 +297,90 @@ export default function CoursesPage() {
                 const instructorName =
                   course.instructor?.display_name ||
                   course.instructor?.username ||
-                  'Verified Educator';
+                  t('courses.verifiedEducator');
                 const instructorInst =
                   course.instructor?.institution ||
                   course.instructor?.headline ||
-                  'Learnova Academy';
+                  t('common.appName');
                 const coursePath = `/courses/${course.slug || course.id}`;
+                const levelLabel =
+                  course.level === 'BEGINNER'
+                    ? t('courses.beginner')
+                    : course.level === 'INTERMEDIATE'
+                    ? t('courses.intermediate')
+                    : course.level === 'ADVANCED'
+                    ? t('courses.advanced')
+                    : course.level;
 
                 return (
                   <Card
                     key={course.id}
-                    className="border-surface-border hover:border-brand-indigo-500/50 transition-all flex flex-col justify-between group hover:shadow-xl hover:shadow-brand-indigo-950/20"
+                    className="border-surface-border hover:border-primary/50 transition-all flex flex-col justify-between group hover:shadow-lg"
                   >
                     <CardHeader className="pb-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           <Badge variant={course.tier === 'FREE' ? 'secondary' : 'tier'}>
-                            {course.tier}
+                            {course.tier === 'FREE' ? t('courses.freeLabel') : t('courses.premiumTrack')}
                           </Badge>
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-elevated text-slate-300">
-                            {course.level}
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-subtle text-foreground-secondary border border-surface-border/60">
+                            {levelLabel}
                           </span>
                         </div>
                         <span
-                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-elevated/80 text-brand-indigo-300 border border-brand-indigo-500/20 uppercase"
-                          title={`Instruction language: ${course.language || 'en'}`}
+                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 dark:bg-surface-elevated dark:text-indigo-300 dark:border-indigo-500/20 uppercase"
+                          title={`${t('courses.contentLanguage')}: ${course.language || 'en'}`}
                         >
-                          🌐 {course.language || 'en'}
+                          {course.language || 'en'}
                         </span>
                       </div>
-                      <CardTitle className="text-base text-white pt-2 leading-snug group-hover:text-brand-indigo-300 transition-colors">
+                      <CardTitle dir="auto" className="text-base text-foreground pt-2 leading-snug group-hover:text-primary transition-colors">
                         {course.title}
                       </CardTitle>
-                      <CardDescription className="text-xs text-slate-400 line-clamp-3">
+                      <CardDescription dir="auto" className="text-xs text-muted-foreground line-clamp-3">
                         {course.summary || course.description}
                       </CardDescription>
                     </CardHeader>
 
                     <CardContent className="space-y-3 pt-0">
                       {/* Instructor Information */}
-                      <div className="flex items-center gap-2.5 pt-3 border-t border-surface-border/50">
+                      <div className="flex items-center gap-2.5 pt-3 border-t border-surface-border/60">
                         <Avatar
                           name={instructorName}
                           src={course.instructor?.avatar_url || undefined}
                           size="sm"
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-white truncate">
+                          <p className="text-xs font-semibold text-foreground truncate">
                             {instructorName}
                           </p>
-                          <p className="text-[10px] text-slate-400 truncate">
+                          <p className="text-[10px] text-muted-foreground truncate">
                             {instructorInst}
                           </p>
                         </div>
                       </div>
 
                       {/* Course Metadata Stats */}
-                      <div className="grid grid-cols-3 gap-1 pt-2 text-[10px] text-slate-400 border-t border-surface-border/30">
-                        <span className="flex items-center gap-1 truncate" title={`${course.enrolled_count} Students Enrolled`}>
-                          <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          <span>{course.enrolled_count} enrolled</span>
+                      <div className="grid grid-cols-3 gap-1 pt-2 text-[10px] text-muted-foreground border-t border-surface-border/40">
+                        <span className="flex items-center gap-1 truncate" title={t('courses.enrolledCount', { count: course.enrolled_count })}>
+                          <Users className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          <span>{t('courses.enrolledCount', { count: course.enrolled_count })}</span>
                         </span>
                         <span className="flex items-center gap-1 justify-center truncate">
                           {course.rating > 0 ? (
                             <>
-                              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
-                              <span className="font-semibold text-slate-200">{course.rating.toFixed(1)}</span>
+                              <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
+                              <span className="font-semibold text-foreground">{course.rating.toFixed(1)}</span>
                             </>
                           ) : (
-                            <span className="text-slate-500">New Track</span>
+                            <span className="text-muted-foreground">{t('courses.newTrack')}</span>
                           )}
                         </span>
-                        <span className="flex items-center gap-1 justify-end font-mono text-slate-300">
+                        <span className="flex items-center gap-1 justify-end font-mono text-foreground" dir="ltr">
                           {course.tier === 'FREE' || !course.price_cents ? (
-                            <span className="text-emerald-400 font-bold">Free</span>
+                            <span className="text-emerald-700 dark:text-emerald-400 font-bold">{t('courses.freeLabel')}</span>
                           ) : (
-                            `$${(course.price_cents / 100).toFixed(2)}`
+                            formatMonetaryAmount(course.price_cents, 'USD', language)
                           )}
                         </span>
                       </div>
@@ -381,8 +388,8 @@ export default function CoursesPage() {
 
                     <CardFooter className="pt-3 border-t border-surface-border/60">
                       <Link href={coursePath} className="w-full">
-                        <Button size="sm" className="w-full group-hover:bg-brand-indigo-600 transition-colors" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
-                          View Syllabus &amp; Enroll
+                        <Button size="sm" className="w-full" rightIcon={<ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />}>
+                          {t('courses.viewSyllabus')}
                         </Button>
                       </Link>
                     </CardFooter>
@@ -393,33 +400,15 @@ export default function CoursesPage() {
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-between pt-6 border-t border-surface-border/60 text-xs text-slate-400">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-6 border-t border-surface-border/60 text-xs text-muted-foreground">
                 <span>
                   Showing {(page - 1) * limit + 1} to {Math.min(page * limit, total)} of {total} courses
                 </span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    leftIcon={<ChevronLeft className="w-4 h-4" />}
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <span className="font-mono text-slate-300 px-2">
-                    Page {page} of {totalPages}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    rightIcon={<ChevronRight className="w-4 h-4" />}
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    Next
-                  </Button>
-                </div>
+                <Pagination
+                  currentPage={page}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                />
               </div>
             )}
           </>

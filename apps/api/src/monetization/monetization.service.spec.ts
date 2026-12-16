@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import * as crypto from 'crypto';
-import { BadRequestException, InternalServerErrorException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import { MonetizationService } from './monetization.service.js';
 import { PaymentAdapterRegistry } from './adapters/payment-adapter.registry.js';
 import { StripeProviderAdapter } from './adapters/stripe.adapter.js';
@@ -1344,6 +1344,36 @@ describe('MonetizationService & Webhook Ingestion Tests', () => {
       const stored = mockDbStore.payment_webhook_events[0];
       expect(stored.payload.data.card).toBe('[REDACTED_SENSITIVE_PAYMENT_DATA]');
       expect(stored.payload.data.token).toBe('[REDACTED_SENSITIVE_PAYMENT_DATA]');
+    });
+
+    it('blocks course checkout session when instructor fails P2.1 paid-course eligibility', async () => {
+      const db = databaseService.getAdminClient();
+      await db.from('courses').insert({
+        id: 'course-ineligible-999',
+        title: 'Blocked Paid Course',
+        price_cents: 4900,
+        tier: 'PREMIUM',
+        instructor_id: 'minor-unverified-inst',
+        is_published: true,
+      });
+
+      const mockEligibility: any = {
+        assertCanAuthorPaidCourse: vi
+          .fn()
+          .mockRejectedValue(new ForbiddenException('Minor or unverified creators cannot sell paid courses.')),
+      };
+
+      const gatedMonetization = new MonetizationService(databaseService, adapterRegistry, mockEligibility);
+
+      await expect(
+        gatedMonetization.createCheckoutSession('student-buyer-1', {
+          course_id: 'course-ineligible-999',
+          success_url: '/courses/blocked?enrolled=true',
+          cancel_url: '/courses/blocked',
+        })
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(mockEligibility.assertCanAuthorPaidCourse).toHaveBeenCalledWith('minor-unverified-inst');
     });
   });
 });

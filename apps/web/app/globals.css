@@ -2,17 +2,78 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #080c14;
-  --foreground: #f8fafc;
+:root,
+html.light {
+  --background: 255 255 255;
+  --foreground: 15 23 42;
+  --foreground-secondary: 71 85 105;
+  --foreground-muted: 100 116 139;
+  --surface-base: 255 255 255;
+  --surface-secondary: 248 250 252;
+  --surface-card: 255 255 255;
+  --surface-elevated: 248 250 252;
+  --surface-subtle: 241 245 249;
+  --surface-border: 226 232 240;
+  --surface-border-hover: 203 213 225;
+  --primary: 37 99 235;
+  --primary-foreground: 255 255 255;
+  --destructive: 225 29 72;
+  color-scheme: light;
+}
+
+html.dark {
+  --background: 8 12 20;
+  --foreground: 248 250 252;
+  --foreground-secondary: 203 213 225;
+  --foreground-muted: 148 163 184;
+  --surface-base: 8 12 20;
+  --surface-secondary: 15 23 42;
+  --surface-card: 15 23 42;
+  --surface-elevated: 23 34 59;
+  --surface-subtle: 30 41 59;
+  --surface-border: 30 41 59;
+  --surface-border-hover: 51 65 85;
+  --primary: 59 130 246;
+  --primary-foreground: 255 255 255;
+  --destructive: 244 63 94;
+  color-scheme: dark;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  color: rgb(var(--foreground));
+  background: rgb(var(--surface-secondary));
+  font-family: var(
+    --font-sans,
+    Inter,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    'Noto Sans Arabic',
+    'Noto Sans Devanagari',
+    'Noto Sans Telugu',
+    'Noto Sans SC',
+    'Noto Sans JP',
+    'Noto Sans',
+    sans-serif
+  );
   min-height: 100vh;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Multilingual RTL & bidirectional text ergonomics */
+html[dir='rtl'] body {
+  line-height: 1.7;
+}
+
+html[dir='rtl'] code,
+html[dir='rtl'] pre,
+html[dir='rtl'] [data-ltr='true'] {
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 /* Custom subtle scrollbar */
@@ -22,36 +83,62 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #080c14;
+  background: rgb(var(--surface-secondary));
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: rgb(var(--surface-border-hover));
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgb(var(--foreground-muted));
 }
 
-/* Glassmorphism helpers */
+/* Hide scrollbars cleanly where horizontal pill scroll is used */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Clean elevated surface helpers */
 .glass-panel {
-  background: rgba(15, 23, 42, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgb(var(--surface-card) / 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgb(var(--surface-border));
 }
 
 .glass-card {
-  background: rgba(15, 23, 42, 0.5);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgb(var(--surface-card));
+  border: 1px solid rgb(var(--surface-border));
+  box-shadow: 0 1px 3px 0 rgb(15 23 42 / 0.05);
 }
 
 .glass-card:hover {
-  border-color: rgba(99, 102, 241, 0.3);
-  box-shadow: 0 4px 20px -2px rgba(99, 102, 241, 0.1);
+  border-color: rgb(var(--primary) / 0.35);
+  box-shadow: 0 4px 16px -4px rgb(37 99 235 / 0.12);
+}
+
+/* Skip to main content accessible link */
+.skip-link {
+  position: absolute;
+  top: -48px;
+  inset-inline-start: 16px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgb(var(--primary));
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  transition: top 0.15s ease;
+}
+.skip-link:focus {
+  top: 12px;
 }
 
 /* Accessible reduced-motion globals */

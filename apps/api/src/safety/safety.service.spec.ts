@@ -339,8 +339,20 @@ describe('SafetyService', () => {
         }),
       });
 
-      mockAdminClient.from.mockReturnValue({
-        insert: insertMock,
+      mockAdminClient.from.mockImplementation((table: string) => {
+        if (table === 'email_outbox_jobs') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+              }),
+            }),
+            insert: vi.fn().mockResolvedValue({ error: null }),
+          };
+        }
+        return {
+          insert: insertMock,
+        };
       });
 
       const res = await service.requestGuardianConsent('child-1', {

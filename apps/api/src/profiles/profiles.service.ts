@@ -4,8 +4,11 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { SafetyPolicyService } from '../safety/safety-policy.service.js';
 import type { UpdateProfileDto } from './dto/update-profile.dto.js';
 import type { Profile } from '@platform/types';
 
@@ -13,11 +16,14 @@ import type { Profile } from '@platform/types';
 export class ProfilesService {
   private readonly logger = new Logger(ProfilesService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
+  ) {}
 
   /**
-   * Retrieves a public user profile by username, including follower/following counts,
-   * published posts count, and follow relationship status.
+   * Retrieves a public user profile by username, enforcing privacy, blocks,
+   * minor protections, and tombstone hiding without leaking sensitive safety data.
    */
   async getProfileByUsername(username: string, currentUserId?: string): Promise<Profile & { is_following?: boolean }> {
     const client = this.databaseService.getClient();
@@ -25,7 +31,7 @@ export class ProfilesService {
     const { data: profile, error } = await client
       .from('profiles')
       .select(
-        'id, username, display_name, avatar_url, headline, bio, role, verification_status, skills, github_url, linkedin_url, website_url, is_banned, created_at, updated_at'
+        'id, username, display_name, avatar_url, headline, bio, role, verification_status, skills, github_url, linkedin_url, website_url, is_banned, is_tombstoned, is_private, age_bracket, created_at, updated_at'
       )
       .eq('username', username)
       .single();
@@ -34,8 +40,16 @@ export class ProfilesService {
       throw new NotFoundException(`User profile with username '${username}' was not found.`);
     }
 
-    if (profile.is_banned) {
+    if (profile.is_banned || profile.is_tombstoned) {
       throw new NotFoundException(`This account is no longer available.`);
+    }
+
+    if (this.safetyPolicyService && currentUserId && currentUserId !== profile.id) {
+      await this.safetyPolicyService.assertCanPerformAction(currentUserId, 'VIEW_PROFILE', {
+        targetUserId: profile.id,
+      });
+    } else if (!currentUserId && (profile.is_private || (profile.age_bracket && profile.age_bracket !== 'ADULT'))) {
+      throw new NotFoundException(`This profile is private.`);
     }
 
     // Aggregate counts
@@ -63,7 +77,7 @@ export class ProfilesService {
       following_count: followingRes.count || 0,
       posts_count: postsRes.count || 0,
       is_following: isFollowing,
-    } as Profile & { is_following?: boolean };
+    } as unknown as Profile & { is_following?: boolean };
   }
 
   /**
@@ -140,7 +154,7 @@ export class ProfilesService {
     // Verify target user exists
     const { data: targetProfile, error: targetErr } = await client
       .from('profiles')
-      .select('id, is_banned')
+      .select('id, is_banned, is_tombstoned')
       .eq('id', targetUserId)
       .single();
 
@@ -148,8 +162,14 @@ export class ProfilesService {
       throw new NotFoundException('The target profile to follow does not exist.');
     }
 
-    if (targetProfile.is_banned) {
+    if (targetProfile.is_banned || targetProfile.is_tombstoned) {
       throw new BadRequestException('Cannot follow a deactivated or banned account.');
+    }
+
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(followerId, 'FOLLOW_USER', {
+        targetUserId,
+      });
     }
 
     // Check existing follow relationship
@@ -204,9 +224,35 @@ export class ProfilesService {
   async getFollowers(
     userId: string,
     page: number = 1,
-    limit: number = 20
+    limit: number = 20,
+    requesterId?: string
   ): Promise<{ data: Profile[]; total: number; page: number; limit: number }> {
     const client = this.databaseService.getClient();
+
+    if (requesterId !== userId) {
+      const { data: targetMeta } = await client
+        .from('profiles')
+        .select('id, is_private, age_bracket, is_banned, is_tombstoned')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (
+        !targetMeta ||
+        targetMeta.is_banned ||
+        targetMeta.is_tombstoned ||
+        targetMeta.is_private ||
+        (targetMeta.age_bracket && targetMeta.age_bracket !== 'ADULT')
+      ) {
+        return { data: [], total: 0, page, limit };
+      }
+
+      if (this.safetyPolicyService && requesterId) {
+        await this.safetyPolicyService.assertCanPerformAction(requesterId, 'VIEW_PROFILE', {
+          targetUserId: userId,
+        });
+      }
+    }
+
     const from = (page - 1) * limit;
     const to = from + limit - 1;
 
@@ -241,9 +287,35 @@ export class ProfilesService {
   async getFollowing(
     userId: string,
     page: number = 1,
-    limit: number = 20
+    limit: number = 20,
+    requesterId?: string
   ): Promise<{ data: Profile[]; total: number; page: number; limit: number }> {
     const client = this.databaseService.getClient();
+
+    if (requesterId !== userId) {
+      const { data: targetMeta } = await client
+        .from('profiles')
+        .select('id, is_private, age_bracket, is_banned, is_tombstoned')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (
+        !targetMeta ||
+        targetMeta.is_banned ||
+        targetMeta.is_tombstoned ||
+        targetMeta.is_private ||
+        (targetMeta.age_bracket && targetMeta.age_bracket !== 'ADULT')
+      ) {
+        return { data: [], total: 0, page, limit };
+      }
+
+      if (this.safetyPolicyService && requesterId) {
+        await this.safetyPolicyService.assertCanPerformAction(requesterId, 'VIEW_PROFILE', {
+          targetUserId: userId,
+        });
+      }
+    }
+
     const from = (page - 1) * limit;
     const to = from + limit - 1;
 

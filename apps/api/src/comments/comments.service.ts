@@ -5,8 +5,11 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { SafetyPolicyService } from '../safety/safety-policy.service.js';
 import type { CreateCommentDto } from './dto/create-comment.dto.js';
 import type { UpdateCommentDto } from './dto/update-comment.dto.js';
 import type { Comment } from '@platform/types';
@@ -15,20 +18,26 @@ import type { Comment } from '@platform/types';
 export class CommentsService {
   private readonly logger = new Logger(CommentsService.name);
 
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
+  ) {}
 
   /**
    * Retrieves all discussion comments for a post organized into a threaded hierarchy.
    * Pinned comments and Accepted Solutions float to the top of top-level threads.
    */
-  async getPostComments(postId: string): Promise<Comment[]> {
+  async getPostComments(postId: string, requesterId?: string): Promise<Comment[]> {
     const client = this.databaseService.getClient();
 
-    const { data: comments, error } = await client
+    const baseQuery = client
       .from('comments')
       .select('*, author:author_id(id, username, display_name, avatar_url, role, verification_status)')
       .eq('post_id', postId)
       .order('created_at', { ascending: true });
+    const { data: comments, error } = await (typeof (baseQuery as any).limit === 'function'
+      ? (baseQuery as any).limit(200)
+      : baseQuery);
 
     if (error) {
       this.logger.error(`Failed to fetch comments for post ${postId}: ${error.message}`);
@@ -39,11 +48,17 @@ export class CommentsService {
       return [];
     }
 
-    // Build comment map and organize into recursive tree
+    // Build comment map and organize into recursive tree while omitting mutually blocked authors
     const commentMap = new Map<string, Comment>();
     const rootComments: Comment[] = [];
 
     for (const raw of comments) {
+      if (this.safetyPolicyService && requesterId && raw.author_id && raw.author_id !== requesterId) {
+        const blocked = await this.safetyPolicyService.isMutualBlock(requesterId, raw.author_id);
+        if (blocked) {
+          continue;
+        }
+      }
       const comment: Comment = {
         ...raw,
         replies: [],
@@ -84,12 +99,26 @@ export class CommentsService {
     // 1. Verify post exists
     const { data: post, error: postErr } = await client
       .from('posts')
-      .select('id, status')
+      .select('id, status, author_id')
       .eq('id', postId)
       .single();
 
     if (postErr || !post) {
       throw new NotFoundException('Target knowledge post not found.');
+    }
+
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(authorId, 'CREATE_COMMENT', {
+        targetUserId: post.author_id || undefined,
+      });
+      const evalRes = await this.safetyPolicyService.evaluateCapabilities(authorId);
+      const scan = this.safetyPolicyService.scanContentSafety(
+        dto.content,
+        evalRes.effective_age_bracket
+      );
+      if (!scan.safeToPublish) {
+        throw new ForbiddenException(scan.reason || 'Comment blocked by child-safety policy.');
+      }
     }
 
     // 2. If parent_comment_id is specified, verify it belongs to this post

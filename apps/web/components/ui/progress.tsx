@@ -2,7 +2,7 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 
 export interface ProgressBarProps extends React.HTMLAttributes<HTMLDivElement> {
-  value: number; // 0 to 100
+  value: number;
   max?: number;
   showLabel?: boolean;
   colorScheme?: 'indigo' | 'emerald' | 'cyan' | 'amber' | 'gradient';
@@ -19,19 +19,19 @@ export function ProgressBar({
   const percentage = Math.min(Math.max(Math.round((value / max) * 100), 0), 100);
 
   const fillColors = {
-    indigo: 'bg-brand-indigo-500',
-    emerald: 'bg-emerald-500',
-    cyan: 'bg-brand-cyan-500',
+    indigo: 'bg-brand-600',
+    emerald: 'bg-emerald-600 dark:bg-emerald-500',
+    cyan: 'bg-brand-cyan-600 dark:bg-brand-cyan-500',
     amber: 'bg-amber-500',
-    gradient: 'bg-gradient-to-r from-brand-indigo-500 to-brand-cyan-400',
+    gradient: 'bg-gradient-to-r from-brand-600 to-brand-cyan-600',
   }[colorScheme];
 
   return (
     <div className={cn('w-full space-y-1', className)} {...props}>
       {showLabel && (
-        <div className="flex justify-between items-center text-[11px] text-slate-400">
+        <div className="flex justify-between items-center text-[11px] text-muted-foreground">
           <span>Progress</span>
-          <span className="font-semibold text-white">{percentage}%</span>
+          <span className="font-semibold text-foreground">{percentage}%</span>
         </div>
       )}
       <div

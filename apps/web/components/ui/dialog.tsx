@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
 
@@ -23,6 +23,10 @@ export function Dialog({
   footer,
   maxWidth = 'md',
 }: DialogProps) {
+  const titleId = useId();
+  const descId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -34,13 +38,17 @@ export function Dialog({
   }, [isOpen, onClose]);
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const previousFocus = document.activeElement as HTMLElement | null;
+    setTimeout(() => {
+      dialogRef.current?.focus();
+    }, 10);
+
     return () => {
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = prevOverflow;
+      previousFocus?.focus?.();
     };
   }, [isOpen]);
 
@@ -58,29 +66,42 @@ export function Dialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-surface-base/80 backdrop-blur-md transition-opacity"
+        className="fixed inset-0 bg-slate-900/45 dark:bg-slate-950/75 backdrop-blur-sm transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Dialog Window */}
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={description ? descId : undefined}
+        tabIndex={-1}
         className={cn(
-          'relative w-full rounded-2xl border border-surface-border bg-surface-card p-6 shadow-2xl transition-all',
-          'z-10 text-slate-100 animate-in fade-in zoom-in-95 duration-150',
+          'relative w-full rounded-2xl border border-surface-border bg-surface-card p-6 shadow-2xl transition-all focus:outline-none',
+          'z-10 text-foreground animate-fade-in max-h-[90vh] overflow-y-auto',
           maxWidthClasses
         )}
       >
-        <div className="flex items-start justify-between pb-4 border-b border-surface-border/60">
-          <div>
-            {title && <h2 className="text-lg font-bold text-white tracking-tight">{title}</h2>}
-            {description && <p className="text-xs text-slate-400 mt-1">{description}</p>}
+        <div className="flex items-start justify-between gap-4 pb-4 border-b border-surface-border">
+          <div className="min-w-0">
+            {title && (
+              <h2 id={titleId} className="text-lg font-bold text-foreground tracking-tight">
+                {title}
+              </h2>
+            )}
+            {description && (
+              <p id={descId} className="text-xs text-muted-foreground mt-1">
+                {description}
+              </p>
+            )}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:text-white hover:bg-surface-elevated transition-colors"
+            className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
             aria-label="Close dialog"
           >
             <X className="w-5 h-5" />
@@ -90,7 +111,7 @@ export function Dialog({
         <div className="py-4">{children}</div>
 
         {footer && (
-          <div className="pt-4 border-t border-surface-border/60 flex items-center justify-end gap-3">
+          <div className="pt-4 border-t border-surface-border flex flex-wrap items-center justify-end gap-3">
             {footer}
           </div>
         )}

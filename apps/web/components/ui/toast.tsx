@@ -45,7 +45,6 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const duration = options?.duration ?? (type === 'error' ? 6000 : 4000);
       const title = options?.title;
 
-      // Duplicate suppression: if an identical message and type is already visible, suppress
       let isDuplicate = false;
       setToasts((prev) => {
         if (prev.some((t) => t.message === message && t.type === type)) {
@@ -113,7 +112,6 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 export function useToast(): ToastContextValue {
   const context = useContext(ToastContext);
   if (!context) {
-    // Provide safe no-op fallback so components won't crash if rendered outside provider in tests
     return {
       toasts: [],
       showToast: () => '',
@@ -139,7 +137,7 @@ function ToastContainer({
   return (
     <aside
       aria-label="Notifications"
-      className="fixed bottom-20 md:bottom-6 end-4 sm:end-6 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+      className="fixed bottom-20 md:bottom-6 end-4 sm:end-6 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"
     >
       {toasts.map((toast) => (
         <ToastCard key={toast.id} toast={toast} onDismiss={() => onDismiss(toast.id)} />
@@ -166,31 +164,27 @@ function ToastCard({
   const typeConfig = {
     success: {
       icon: CheckCircle2,
-      iconClass: 'text-emerald-400',
-      borderClass: 'border-emerald-500/30',
-      bgClass: 'bg-surface-card/95',
-      badgeClass: 'text-emerald-300',
+      iconClass: 'text-emerald-600 dark:text-emerald-400',
+      borderClass: 'border-emerald-200 dark:border-emerald-500/30',
+      bgClass: 'bg-surface-card',
     },
     error: {
       icon: AlertCircle,
-      iconClass: 'text-rose-400',
-      borderClass: 'border-rose-500/30',
-      bgClass: 'bg-surface-card/95',
-      badgeClass: 'text-rose-300',
+      iconClass: 'text-rose-600 dark:text-rose-400',
+      borderClass: 'border-rose-200 dark:border-rose-500/30',
+      bgClass: 'bg-surface-card',
     },
     warning: {
       icon: AlertTriangle,
-      iconClass: 'text-amber-400',
-      borderClass: 'border-amber-500/30',
-      bgClass: 'bg-surface-card/95',
-      badgeClass: 'text-amber-300',
+      iconClass: 'text-amber-600 dark:text-amber-400',
+      borderClass: 'border-amber-200 dark:border-amber-500/30',
+      bgClass: 'bg-surface-card',
     },
     info: {
       icon: Info,
-      iconClass: 'text-brand-indigo-400',
-      borderClass: 'border-brand-indigo-500/30',
-      bgClass: 'bg-surface-card/95',
-      badgeClass: 'text-brand-indigo-300',
+      iconClass: 'text-brand-600 dark:text-brand-400',
+      borderClass: 'border-brand-200 dark:border-brand-500/30',
+      bgClass: 'bg-surface-card',
     },
   }[toast.type];
 
@@ -202,26 +196,26 @@ function ToastCard({
       role={isAlert ? 'alert' : 'status'}
       aria-live={isAlert ? 'assertive' : 'polite'}
       className={cn(
-        'pointer-events-auto flex items-start gap-3 p-3.5 rounded-2xl border shadow-xl backdrop-blur-md text-xs transition-all duration-300',
+        'pointer-events-auto flex items-start gap-3 p-3.5 rounded-2xl border shadow-xl text-xs transition-all duration-300',
         typeConfig.bgClass,
         typeConfig.borderClass,
-        'animate-in slide-in-from-bottom-2 fade-in motion-reduce:animate-none'
+        'animate-fade-in motion-reduce:animate-none'
       )}
     >
       <Icon className={cn('w-4 h-4 mt-0.5 shrink-0', typeConfig.iconClass)} aria-hidden="true" />
-      <div className="flex-1 min-w-0 pr-1">
+      <div className="flex-1 min-w-0 pe-1">
         {toast.title && (
-          <h4 className="font-semibold text-white tracking-tight leading-snug mb-0.5">
+          <h4 className="font-semibold text-foreground tracking-tight leading-snug mb-0.5">
             {toast.title}
           </h4>
         )}
-        <p className="text-slate-300 leading-relaxed break-words">{toast.message}</p>
+        <p className="text-foreground-secondary leading-relaxed break-words">{toast.message}</p>
       </div>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-surface-elevated transition-colors focus:outline-none focus:ring-1 focus:ring-brand-indigo-400 shrink-0"
+        className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors focus:outline-none focus:ring-2 focus:ring-primary shrink-0"
       >
         <X className="w-3.5 h-3.5" aria-hidden="true" />
       </button>

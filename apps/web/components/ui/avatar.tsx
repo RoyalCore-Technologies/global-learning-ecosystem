@@ -14,7 +14,6 @@ export function Avatar({
   name = 'Learner',
   size = 'md',
   isOnline,
-  roleBadge,
   className,
   ...props
 }: AvatarProps) {
@@ -28,22 +27,22 @@ export function Avatar({
     xl: 'w-16 h-16 text-xl',
   }[size];
 
-  const initials = name
-    .split(' ')
-    .map((part) => part[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || 'L';
+  const initials =
+    name
+      .split(' ')
+      .map((part) => part[0])
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'L';
 
-  // Deterministic harmonic background color for avatar initials
   const colorHash = name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
   const colorVariants = [
-    'bg-indigo-900 text-indigo-200 border-indigo-700/50',
-    'bg-emerald-900 text-emerald-200 border-emerald-700/50',
-    'bg-violet-900 text-violet-200 border-violet-700/50',
-    'bg-cyan-900 text-cyan-200 border-cyan-700/50',
-    'bg-amber-900 text-amber-200 border-amber-700/50',
+    'bg-blue-100 text-blue-800 border-blue-200 dark:bg-indigo-900 dark:text-indigo-200 dark:border-indigo-700/50',
+    'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900 dark:text-emerald-200 dark:border-emerald-700/50',
+    'bg-violet-100 text-violet-800 border-violet-200 dark:bg-violet-900 dark:text-violet-200 dark:border-violet-700/50',
+    'bg-cyan-100 text-cyan-800 border-cyan-200 dark:bg-cyan-900 dark:text-cyan-200 dark:border-cyan-700/50',
+    'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900 dark:text-amber-200 dark:border-amber-700/50',
   ];
   const colorClass = colorVariants[colorHash % colorVariants.length];
 
@@ -72,9 +71,9 @@ export function Avatar({
       {isOnline !== undefined && (
         <span
           className={cn(
-            'absolute bottom-0 right-0 rounded-full border-2 border-surface-base',
+            'absolute bottom-0 end-0 rounded-full border-2 border-surface-base',
             size === 'sm' ? 'w-2.5 h-2.5' : 'w-3 h-3',
-            isOnline ? 'bg-emerald-500' : 'bg-slate-600'
+            isOnline ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
           )}
         />
       )}

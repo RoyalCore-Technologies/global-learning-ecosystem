@@ -1,4 +1,4 @@
-import { getSupabaseBrowserClient } from './supabase/client';
+import { getSupabaseBrowserClient, isSupabaseBrowserConfigured } from './supabase/client';
 import { isDemoModeActive, resolveDemoRequest } from './demo/demo-service';
 import type { ApiResponse, AiStreamChunk, AiQueryResponseDto } from '@platform/types';
 
@@ -27,7 +27,7 @@ async function buildApiHeaders(
     headers.set('Content-Type', 'application/json');
   }
 
-  if (!skipAuth && typeof window !== 'undefined') {
+  if (!skipAuth && typeof window !== 'undefined' && isSupabaseBrowserConfigured()) {
     try {
       const supabase = getSupabaseBrowserClient();
       const {

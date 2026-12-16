@@ -4,6 +4,7 @@ import {
   BadRequestException,
   NotFoundException,
   InternalServerErrorException,
+  Optional,
 } from '@nestjs/common';
 import {
   PaymentProvider,
@@ -22,6 +23,8 @@ import {
 import { DatabaseService } from '../database/database.service.js';
 import { PaymentAdapterRegistry } from './adapters/payment-adapter.registry.js';
 import { WebhookVerificationContext } from './adapters/payment-provider.adapter.js';
+import { CreatorEligibilityService } from '../creator-eligibility/creator-eligibility.service.js';
+import { CreatorLedgerService } from './creator-ledger.service.js';
 
 @Injectable()
 export class MonetizationService {
@@ -29,7 +32,9 @@ export class MonetizationService {
 
   constructor(
     private readonly databaseService: DatabaseService,
-    private readonly adapterRegistry: PaymentAdapterRegistry
+    private readonly adapterRegistry: PaymentAdapterRegistry,
+    @Optional() private readonly creatorEligibilityService?: CreatorEligibilityService,
+    @Optional() private readonly creatorLedgerService?: CreatorLedgerService
   ) {}
 
   /**
@@ -98,6 +103,17 @@ export class MonetizationService {
     const db = this.databaseService.getAdminClient();
     const nowIso = new Date().toISOString();
 
+    let orderingKey: string | null = null;
+    try {
+      const normalizedPreview = adapter.normalizeWebhookEvent(verification.payload);
+      orderingKey =
+        normalizedPreview.provider_subscription_id ||
+        normalizedPreview.provider_transfer_id ||
+        providerEventId;
+    } catch {
+      orderingKey = providerEventId;
+    }
+
     // 6. Durable Inbox Persistence: Status 'RECEIVED'
     const { data: createdEvent, error: insertError } = await db
       .from('payment_webhook_events')
@@ -110,6 +126,7 @@ export class MonetizationService {
         payload: sanitizedPayload,
         retry_count: 0,
         next_retry_at: nowIso,
+        ordering_key: orderingKey,
       })
       .select('id, status, created_at')
       .single();
@@ -330,10 +347,16 @@ export class MonetizationService {
   }
 
   /**
-   * Internal processor for normalized payment and subscription events.
+   * Internal / Worker processor for normalized payment and subscription events.
+   * Uses deterministic transaction & ledger idempotency keys derived from inbox events.
    */
-  private async processNormalizedEvent(event: PaymentWebhookPayload): Promise<void> {
+  async processNormalizedEvent(
+    event: PaymentWebhookPayload,
+    inboxContext?: { inboxEventId?: string; providerEventId?: string }
+  ): Promise<void> {
     const db = this.databaseService.getAdminClient();
+    const deterministicEventRef =
+      inboxContext?.providerEventId || inboxContext?.inboxEventId || null;
 
     switch (event.event) {
       case 'subscription.created':
@@ -513,10 +536,12 @@ export class MonetizationService {
 
       case 'payment.succeeded': {
         if (event.user_id && event.amount_cents) {
-          // Record payment transaction ledger
+          // Record payment transaction ledger deterministically (replay-safe)
           const providerTxId =
             event.provider_transfer_id ||
-            `tx_${event.provider}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+            (deterministicEventRef
+              ? `tx_${event.provider}_${deterministicEventRef}`
+              : `tx_${event.provider}_${Date.now()}_${Math.random().toString(36).substring(7)}`);
 
           // Check if transaction was already recorded (idempotency defense on ledger)
           const { data: existingTx } = await db
@@ -525,8 +550,9 @@ export class MonetizationService {
             .eq('provider_transaction_id', providerTxId)
             .maybeSingle();
 
+          let recordedTxId = existingTx?.id || null;
           if (!existingTx) {
-            await db.from('payment_transactions').insert({
+            const insertOp: any = db.from('payment_transactions').insert({
               user_id: event.user_id,
               provider: event.provider,
               provider_transaction_id: providerTxId,
@@ -539,6 +565,34 @@ export class MonetizationService {
                 creator_id: event.creator_id,
               },
             });
+
+            if (typeof insertOp?.select === 'function') {
+              const selectedOp: any = insertOp.select('id');
+              const res =
+                typeof selectedOp?.maybeSingle === 'function'
+                  ? await selectedOp.maybeSingle()
+                  : typeof selectedOp?.single === 'function'
+                  ? await selectedOp.single()
+                  : await selectedOp;
+              recordedTxId = res?.data?.id || null;
+            } else {
+              await insertOp;
+            }
+          }
+
+          if (event.creator_id && this.creatorLedgerService) {
+            await this.creatorLedgerService.recordEarningCredit({
+              creatorId: event.creator_id,
+              currency: event.currency || 'USD',
+              grossMinorUnits: event.amount_cents,
+              idempotencyKey: `earning:${event.provider}:${providerTxId}`,
+              sourceTransactionId: recordedTxId,
+              sourceWebhookEventId: inboxContext?.inboxEventId || null,
+              metadata: {
+                provider: event.provider,
+                tier: event.tier || null,
+              },
+            });
           }
         }
         break;
@@ -546,18 +600,26 @@ export class MonetizationService {
 
       case 'payment.failed': {
         if (event.user_id && event.amount_cents) {
-          const providerTxId = `tx_failed_${event.provider}_${Date.now()}`;
-          await db.from('payment_transactions').insert({
-            user_id: event.user_id,
-            provider: event.provider,
-            provider_transaction_id: providerTxId,
-            amount_cents: event.amount_cents,
-            currency: event.currency || 'USD',
-            status: 'FAILED',
-            metadata: {
-              subscription_id: event.provider_subscription_id,
+          const providerTxId =
+            event.provider_transfer_id ||
+            (deterministicEventRef
+              ? `tx_failed_${event.provider}_${deterministicEventRef}`
+              : `tx_failed_${event.provider}_${event.user_id}_${event.timestamp}`);
+          await db.from('payment_transactions').upsert(
+            {
+              user_id: event.user_id,
+              provider: event.provider,
+              provider_transaction_id: providerTxId,
+              amount_cents: event.amount_cents,
+              currency: event.currency || 'USD',
+              status: 'FAILED',
+              metadata: {
+                subscription_id: event.provider_subscription_id,
+                source_event_id: deterministicEventRef || null,
+              },
             },
-          });
+            { onConflict: 'provider,provider_transaction_id', ignoreDuplicates: true }
+          );
         }
         break;
       }
@@ -566,7 +628,9 @@ export class MonetizationService {
         if (event.user_id) {
           const providerTxId =
             event.provider_transfer_id ||
-            `rf_${event.provider}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+            (deterministicEventRef
+              ? `rf_${event.provider}_${deterministicEventRef}`
+              : `rf_${event.provider}_${Date.now()}_${Math.random().toString(36).substring(7)}`);
 
           // Check if refund transaction was already recorded (prevents double-counting duplicate refunds)
           const { data: existingRefund } = await db
@@ -575,8 +639,9 @@ export class MonetizationService {
             .eq('provider_transaction_id', providerTxId)
             .maybeSingle();
 
+          let recordedRefundId = existingRefund?.id || null;
           if (!existingRefund) {
-            await db.from('payment_transactions').insert({
+            const refundInsertOp: any = db.from('payment_transactions').insert({
               user_id: event.user_id,
               provider: event.provider,
               provider_transaction_id: providerTxId,
@@ -589,6 +654,33 @@ export class MonetizationService {
                 creator_id: event.creator_id,
                 is_partial_refund: Boolean(event.is_partial_refund),
                 refund_reason: event.refund_reason,
+              },
+            });
+
+            if (typeof refundInsertOp?.select === 'function') {
+              const selectedOp: any = refundInsertOp.select('id');
+              const res =
+                typeof selectedOp?.maybeSingle === 'function'
+                  ? await selectedOp.maybeSingle()
+                  : typeof selectedOp?.single === 'function'
+                  ? await selectedOp.single()
+                  : await selectedOp;
+              recordedRefundId = res?.data?.id || null;
+            } else {
+              await refundInsertOp;
+            }
+          }
+
+          if (event.creator_id && event.amount_cents && event.amount_cents > 0 && this.creatorLedgerService) {
+            await this.creatorLedgerService.recordRefundReversal({
+              creatorId: event.creator_id,
+              currency: event.currency || 'USD',
+              refundGrossMinorUnits: event.amount_cents,
+              idempotencyKey: `refund:${event.provider}:${providerTxId}`,
+              sourceTransactionId: recordedRefundId,
+              metadata: {
+                provider: event.provider,
+                is_partial_refund: Boolean(event.is_partial_refund),
               },
             });
           }
@@ -612,29 +704,52 @@ export class MonetizationService {
         break;
       }
 
-      case 'payout.processed': {
-        if (event.creator_id && event.amount_cents) {
-          await db.from('creator_payout_records').insert({
-            creator_id: event.creator_id,
-            amount_cents: event.amount_cents,
+      case 'payment.disputed': {
+        if (event.creator_id && event.amount_cents && event.amount_cents > 0 && this.creatorLedgerService) {
+          const split = this.creatorLedgerService.calculateRevenueSplit(event.amount_cents);
+          const refId = event.provider_transfer_id || `disp_${event.provider}_${event.timestamp}`;
+          await this.creatorLedgerService.recordDisputeHold({
+            creatorId: event.creator_id,
             currency: event.currency || 'USD',
-            provider_transfer_id: event.provider_transfer_id || `tr_${Date.now()}`,
-            status: 'PAID',
+            disputedNetMinorUnits: split.creatorNetMinorUnits,
+            idempotencyKey: `dispute_hold:${event.provider}:${refId}`,
+            metadata: { provider: event.provider },
           });
         }
         break;
       }
 
-      case 'payout.failed': {
-        if (event.creator_id && event.amount_cents) {
-          await db.from('creator_payout_records').insert({
-            creator_id: event.creator_id,
-            amount_cents: event.amount_cents,
+      case 'dispute.won':
+      case 'dispute.lost': {
+        if (event.creator_id && event.amount_cents && event.amount_cents > 0 && this.creatorLedgerService) {
+          const split = this.creatorLedgerService.calculateRevenueSplit(event.amount_cents);
+          const refId = event.provider_transfer_id || `disp_${event.provider}_${event.timestamp}`;
+          const holdIdempotencyKey = `dispute_hold:${event.provider}:${refId}`;
+          const { data: holdRow } = await db
+            .from('creator_ledger_entries')
+            .select('id')
+            .eq('idempotency_key', holdIdempotencyKey)
+            .maybeSingle();
+
+          await this.creatorLedgerService.recordDisputeResolution({
+            creatorId: event.creator_id,
             currency: event.currency || 'USD',
-            provider_transfer_id: event.provider_transfer_id || `tr_fail_${Date.now()}`,
-            status: 'FAILED',
+            amountNetMinorUnits: split.creatorNetMinorUnits,
+            outcome: event.event === 'dispute.won' ? 'WON' : 'LOST',
+            holdEntryId: holdRow?.id,
+            sourceWebhookEventId: deterministicEventRef,
+            idempotencyKeyPrefix: `dispute_res:${event.provider}:${refId}`,
+            metadata: { provider: event.provider },
           });
         }
+        break;
+      }
+
+      case 'payout.processed':
+      case 'payout.failed': {
+        this.logger.warn(
+          `[Monetization Security] Ignored legacy ${event.event} webhook for creator [${event.creator_id || 'unknown'}]: live payout execution is disabled until P1 Gate 2 PSP onboarding.`
+        );
         break;
       }
     }
@@ -769,6 +884,10 @@ export class MonetizationService {
         throw new BadRequestException('This course is free. No checkout session required.');
       }
 
+      if (this.creatorEligibilityService) {
+        await this.creatorEligibilityService.assertCanAuthorPaidCourse(course.instructor_id);
+      }
+
       amountCents = course.price_cents;
       productName = `Course: ${course.title}`;
       metadata.course_id = course.id;
@@ -803,9 +922,19 @@ export class MonetizationService {
 
   /**
    * Aggregates authoritative financial and payout metrics for a creator.
-   * Enforces PLATFORM_REVENUE_SPLIT (85% Creator / 15% Platform Infrastructure).
+   * Uses the immutable multi-currency CreatorLedgerService when injected.
    */
   async getCreatorEarningsSummary(creatorId: string): Promise<CreatorEarningsSummary> {
+    if (this.creatorLedgerService) {
+      return this.creatorLedgerService.getCreatorLedgerSummary(creatorId);
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      throw new InternalServerErrorException(
+        'Authoritative CreatorLedgerService is required in production.'
+      );
+    }
+
     const db = this.databaseService.getAdminClient();
 
     // 1. Fetch transactions where creator_id matches metadata
@@ -877,6 +1006,7 @@ export class MonetizationService {
       available_balance_cents: availableBalanceCents,
       pending_payout_cents: pendingPayoutCents,
       lifetime_paid_cents: lifetimePaidCents,
+      can_receive_payouts: false,
       payout_records: payoutRecords,
     };
   }

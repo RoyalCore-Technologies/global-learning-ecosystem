@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { getSupabasePublicConfig } from './config';
 
 /**
  * Creates a server-side Supabase client for Server Components, Server Actions,
@@ -13,26 +14,18 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 export async function getSupabaseServerClient(): Promise<SupabaseClient> {
   const cookieStore = await cookies();
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const publicConfig = getSupabasePublicConfig();
   const isProduction = process.env.NODE_ENV === 'production';
 
-  if (isProduction) {
-    if (
-      !supabaseUrl ||
-      !supabaseAnonKey ||
-      supabaseUrl.includes('placeholder') ||
-      supabaseAnonKey.includes('placeholder')
-    ) {
-      throw new Error(
-        'FATAL CONFIGURATION ERROR: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are strictly required in production.'
-      );
-    }
+  if (isProduction && !publicConfig) {
+    throw new Error(
+      'FATAL CONFIGURATION ERROR: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are strictly required in production.'
+    );
   }
 
   return createServerClient(
-    supabaseUrl || 'https://placeholder-project.supabase.co',
-    supabaseAnonKey || 'placeholder-anon-key',
+    publicConfig?.url || 'https://placeholder-project.supabase.co',
+    publicConfig?.anonKey || 'placeholder-anon-key',
     {
       cookies: {
         getAll() {
@@ -69,18 +62,10 @@ export async function getSupabaseServerClient(): Promise<SupabaseClient> {
  */
 export async function requireAuthUser(returnPath = '/dashboard'): Promise<User> {
   const isProduction = process.env.NODE_ENV === 'production';
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  const isConfigured = Boolean(
-    supabaseUrl &&
-    supabaseAnonKey &&
-    !supabaseUrl.includes('placeholder') &&
-    !supabaseAnonKey.includes('placeholder')
-  );
+  const publicConfig = getSupabasePublicConfig();
 
   // Production Fail-Closed: Never allow protected routes to run unconfigured
-  if (!isConfigured) {
+  if (!publicConfig) {
     if (isProduction) {
       throw new Error(
         'FATAL CONFIGURATION ERROR: Supabase authentication credentials are missing or unconfigured in production runtime. Access to protected route is denied.'
@@ -100,4 +85,26 @@ export async function requireAuthUser(returnPath = '/dashboard'): Promise<User> 
   }
 
   return user;
+}
+
+/**
+ * Server-side auth check that honors isolated RSBVP Exhibition Demo mode
+ * ONLY when demo mode is not explicitly disabled in staging/production.
+ */
+export async function requireAuthOrDemoUser(returnPath = '/dashboard'): Promise<User | null> {
+  const demoExplicitlyDisabled =
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'false' ||
+    process.env.NEXT_PUBLIC_DEMO_MODE === 'false';
+
+  if (!demoExplicitlyDisabled) {
+    const cookieStore = await cookies();
+    const isDemo =
+      cookieStore.get('learnova_demo_active')?.value === 'true' ||
+      process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
+    if (isDemo) {
+      return null;
+    }
+  }
+
+  return requireAuthUser(returnPath);
 }

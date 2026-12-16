@@ -1,49 +1,64 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
+import React, { useState, useEffect, useCallback } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
-import { Card, CardHeader, CardTitle, CardContent, CardDescription, CardFooter } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { LoadingSpinner } from '@/components/ui/feedback';
-import { apiClient } from '@/lib/api-client';
-import type { UserSafetySettingsResponse, UserPrivacyRequest } from '@platform/types';
+import { ErrorState, LoadingSpinner } from '@/components/ui/feedback';
+import { apiClient, ApiError } from '@/lib/api-client';
+import { isDemoModeActive } from '@/lib/demo/demo-service';
+import { useI18n } from '@/lib/i18n';
+import type {
+  SafetyPolicyEvaluation,
+  UserSafetySettingsResponse,
+  UserPrivacyRequest,
+} from '@platform/types';
 import {
   Shield,
   ShieldCheck,
-  ShieldAlert,
   Lock,
-  Mail,
-  Calendar,
   Download,
   Trash2,
   CheckCircle2,
   AlertCircle,
   Clock,
   XCircle,
+  UserX,
 } from 'lucide-react';
 
+interface BlockedAccountSummary {
+  id: string;
+  blocked_id: string;
+  created_at: string;
+}
+
 export default function SafetySettingsPage() {
+  const { t, translateError, formatDate } = useI18n();
   const [settings, setSettings] = useState<UserSafetySettingsResponse | null>(null);
+  const [policy, setPolicy] = useState<SafetyPolicyEvaluation | null>(null);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedAccountSummary[]>([]);
+  const [blockUserIdInput, setBlockUserIdInput] = useState('');
   const [privacyRequests, setPrivacyRequests] = useState<UserPrivacyRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Form states
   const [birthYearMonth, setBirthYearMonth] = useState('');
   const [guardianEmail, setGuardianEmail] = useState('');
   const [invitationDispatched, setInvitationDispatched] = useState(false);
 
-  const fetchSafetyData = async () => {
+  const fetchSafetyData = useCallback(async () => {
     try {
       setLoading(true);
-      const [settingsRes, requestsRes] = await Promise.all([
+      setErrorMessage(null);
+      const [settingsRes, requestsRes, policyRes, blocksRes] = await Promise.all([
         apiClient<UserSafetySettingsResponse>('safety/me'),
         apiClient<UserPrivacyRequest[]>('safety/privacy-requests'),
+        apiClient<SafetyPolicyEvaluation>('safety/policy/capabilities').catch(() => ({ data: null })),
+        apiClient<BlockedAccountSummary[]>('safety/blocks').catch(() => ({ data: [] })),
       ]);
 
       if (settingsRes.data) {
@@ -55,16 +70,26 @@ export default function SafetySettingsPage() {
       if (requestsRes.data) {
         setPrivacyRequests(requestsRes.data);
       }
+      if (policyRes?.data) {
+        setPolicy(policyRes.data);
+      }
+      if (Array.isArray(blocksRes?.data)) {
+        setBlockedUsers(blocksRes.data);
+      }
     } catch (err: unknown) {
-      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to retrieve safety settings.');
+      setErrorMessage(
+        err instanceof ApiError
+          ? translateError(err.code, err.message)
+          : translateError(undefined, err instanceof Error ? err.message : 'Failed to retrieve safety settings.')
+      );
     } finally {
       setLoading(false);
     }
-  };
+  }, [translateError]);
 
   useEffect(() => {
-    fetchSafetyData();
-  }, []);
+    void fetchSafetyData();
+  }, [fetchSafetyData]);
 
   const handleDeclareAge = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +111,11 @@ export default function SafetySettingsPage() {
         setSuccessMessage('Age declared successfully. Protective privacy settings have been applied.');
       }
     } catch (err: unknown) {
-      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to update age declaration.');
+      setErrorMessage(
+        err instanceof ApiError
+          ? translateError(err.code, err.message)
+          : translateError(undefined, err instanceof Error ? err.message : 'Failed to update age declaration.')
+      );
     } finally {
       setActionLoading(false);
     }
@@ -102,13 +131,15 @@ export default function SafetySettingsPage() {
     try {
       setActionLoading(true);
       setErrorMessage(null);
-      const res = await apiClient<{ consent_id: string; guardian_email: string; status: string; expires_at: string }>(
-        'safety/guardian/consent/request',
-        {
-          method: 'POST',
-          body: JSON.stringify({ guardian_email: guardianEmail.trim() }),
-        }
-      );
+      const res = await apiClient<{
+        consent_id: string;
+        guardian_email: string;
+        status: string;
+        expires_at: string;
+      }>('safety/guardian/consent/request', {
+        method: 'POST',
+        body: JSON.stringify({ guardian_email: guardianEmail.trim() }),
+      });
 
       if (res.data) {
         setInvitationDispatched(true);
@@ -117,7 +148,9 @@ export default function SafetySettingsPage() {
         );
       }
     } catch (err: unknown) {
-      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to request guardian consent.');
+      setErrorMessage(
+        (err instanceof Error ? err.message : null) || 'Failed to request guardian consent.'
+      );
     } finally {
       setActionLoading(false);
     }
@@ -141,7 +174,9 @@ export default function SafetySettingsPage() {
         await fetchSafetyData();
       }
     } catch (err: unknown) {
-      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to submit privacy request.');
+      setErrorMessage(
+        (err instanceof Error ? err.message : null) || 'Failed to submit privacy request.'
+      );
     } finally {
       setActionLoading(false);
     }
@@ -157,7 +192,50 @@ export default function SafetySettingsPage() {
       setSuccessMessage('Privacy request cancelled successfully. Account deletion has been aborted.');
       await fetchSafetyData();
     } catch (err: unknown) {
-      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to cancel privacy request.');
+      setErrorMessage(
+        (err instanceof Error ? err.message : null) || 'Failed to cancel privacy request.'
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleBlockUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = blockUserIdInput.trim();
+    if (!target) return;
+    try {
+      setActionLoading(true);
+      setErrorMessage(null);
+      await apiClient('safety/blocks', {
+        method: 'POST',
+        body: JSON.stringify({ target_user_id: target }),
+      });
+      setBlockUserIdInput('');
+      setSuccessMessage(t('safety.blockConfirmSuccess'));
+      await fetchSafetyData();
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof ApiError
+          ? translateError(err.code, err.message)
+          : translateError('USER_BLOCKED', err instanceof Error ? err.message : undefined)
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleUnblockUser = async (targetUserId: string) => {
+    try {
+      setActionLoading(true);
+      setErrorMessage(null);
+      await apiClient(`safety/blocks/${encodeURIComponent(targetUserId)}`, {
+        method: 'DELETE',
+      });
+      setSuccessMessage(t('safety.unblockSuccess'));
+      await fetchSafetyData();
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : null) || 'Failed to unblock account.');
     } finally {
       setActionLoading(false);
     }
@@ -165,36 +243,43 @@ export default function SafetySettingsPage() {
 
   return (
     <AppShell>
-      <div className="max-w-4xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Header */}
+      <div className="max-w-4xl mx-auto py-4 space-y-8">
         <div>
           <div className="flex items-center gap-3">
             <Shield className="w-8 h-8 text-primary" aria-hidden="true" />
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">
-              Age Assurance, Safety & Privacy Settings
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+              {t('safety.title')}
             </h1>
           </div>
           <p className="mt-2 text-muted-foreground text-sm">
-            Review your platform safety profile, manage age-appropriate design controls, and exercise statutory GDPR &
-            COPPA data privacy rights.
+            {t('safety.subtitle')}
           </p>
         </div>
 
-        {/* Notifications */}
+        {isDemoModeActive() && (
+          <div
+            role="note"
+            className="p-4 rounded-xl border border-blue-200 bg-blue-50 text-blue-900 dark:border-indigo-500/30 dark:bg-indigo-950/40 dark:text-slate-300 text-xs"
+          >
+            {t('safety.demoNotice')}
+          </div>
+        )}
+
         {successMessage && (
           <div
             role="status"
-            className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center gap-3 text-sm"
+            aria-live="polite"
+            className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/20 dark:text-emerald-300 flex items-center gap-3 text-sm"
           >
             <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
             <span>{successMessage}</span>
           </div>
         )}
 
-        {errorMessage && (
+        {errorMessage && settings && (
           <div
             role="alert"
-            className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive flex items-center gap-3 text-sm"
+            className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 dark:bg-destructive/10 dark:border-destructive/20 dark:text-destructive flex items-center gap-3 text-sm"
           >
             <AlertCircle className="w-5 h-5 flex-shrink-0" />
             <span>{errorMessage}</span>
@@ -205,49 +290,72 @@ export default function SafetySettingsPage() {
           <div className="flex justify-center py-16" aria-label="Loading settings">
             <LoadingSpinner size="lg" />
           </div>
-        ) : settings ? (
+        ) : !settings ? (
+          <ErrorState
+            title={t('safety.loadErrorTitle')}
+            message={errorMessage || t('safety.loadErrorFallback')}
+            onRetry={fetchSafetyData}
+            retryLabel={t('common.retryRequest')}
+          />
+        ) : (
           <div className="space-y-8">
-            {/* Current Classification Overview Card */}
-            <Card className="border border-border">
+            <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Authoritative Safety Classification</CardTitle>
+                <CardTitle className="text-lg">{t('safety.ageClassification')}</CardTitle>
                 <CardDescription>
-                  Protective guardrails automatically calibrated to your age bracket to ensure compliance with COPPA,
-                  GDPR, and UK Age-Appropriate Design Code.
+                  {t('safety.legalReviewPendingNotice')}
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                  <div className="p-4 rounded-lg bg-muted/40 border border-border">
-                    <span className="text-xs text-muted-foreground block">Age Bracket</span>
-                    <Badge className="mt-1 font-semibold">{settings.age_bracket}</Badge>
+                  <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border">
+                    <span className="text-xs text-muted-foreground block">{t('safety.ageBracket')}</span>
+                    <Badge className="mt-1.5 font-semibold">{settings.age_bracket}</Badge>
                   </div>
 
-                  <div className="p-4 rounded-lg bg-muted/40 border border-border">
-                    <span className="text-xs text-muted-foreground block">Assurance Level</span>
-                    <Badge variant="outline" className="mt-1 text-xs">
+                  <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border">
+                    <span className="text-xs text-muted-foreground block">{t('safety.assuranceLevel')}</span>
+                    <Badge variant="outline" className="mt-1.5 text-xs">
                       {settings.age_assurance_level}
                     </Badge>
                   </div>
 
-                  <div className="p-4 rounded-lg bg-muted/40 border border-border">
-                    <span className="text-xs text-muted-foreground block">Profile Privacy</span>
-                    <span className="mt-1 flex items-center gap-1 text-sm font-medium text-foreground">
-                      <Lock className="w-3.5 h-3.5 text-primary" />
-                      {settings.is_private ? 'Private (Enforced)' : 'Public'}
+                  <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border">
+                    <span className="text-xs text-muted-foreground block">{t('safety.profilePrivacy')}</span>
+                    <span className="mt-1.5 flex items-center gap-1 text-sm font-medium text-foreground">
+                      <Lock className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                      {settings.is_private ? t('safety.enforcedPrivate') : t('safety.publicProfile')}
                     </span>
                   </div>
 
-                  <div className="p-4 rounded-lg bg-muted/40 border border-border">
-                    <span className="text-xs text-muted-foreground block">Messaging Permission</span>
-                    <span className="mt-1 text-xs font-semibold text-foreground block truncate">
+                  <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border">
+                    <span className="text-xs text-muted-foreground block">{t('safety.messagingPermission')}</span>
+                    <span className="mt-1.5 text-xs font-semibold text-foreground block truncate">
                       {settings.messaging_permission}
                     </span>
                   </div>
                 </div>
 
+                {policy && (
+                  <div className="mt-4 p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2 text-xs">
+                    <p className="font-semibold text-foreground">
+                      {t('safety.whyProtectionsApply')}
+                    </p>
+                    <p className="text-muted-foreground">{policy.guidance_message}</p>
+                    {policy.restriction_codes.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {policy.restriction_codes.map((code) => (
+                          <Badge key={code} variant="outline" className="text-[11px]">
+                            {code}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {settings.guardian_email && (
-                  <div className="mt-4 p-3 rounded-lg bg-primary/5 border border-primary/20 flex items-center gap-3 text-xs">
+                  <div className="mt-4 p-3 rounded-xl bg-blue-50 border border-blue-200 dark:bg-primary/10 dark:border-primary/20 flex items-center gap-3 text-xs text-foreground-secondary">
                     <ShieldCheck className="w-4 h-4 text-primary flex-shrink-0" />
                     <span>
                       Guardian Linked:{' '}
@@ -258,29 +366,24 @@ export default function SafetySettingsPage() {
               </CardContent>
             </Card>
 
-            {/* Age Calibration Form (Only if UNKNOWN or unverified) */}
             {settings.age_bracket === 'UNKNOWN' && (
-              <Card className="border border-border">
+              <Card>
                 <CardHeader>
                   <CardTitle className="text-lg">Calibrate Age Bracket</CardTitle>
                   <CardDescription>
-                    Provide your birth year and month to adjust your safety settings. End-of-month conservative
-                    calculation guarantees data minimization without requiring exact birth dates.
+                    Provide your birth year and month to calibrate your safety settings. End-of-month conservative calculation guarantees data minimization.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleDeclareAge} className="space-y-4">
-                    <div className="max-w-xs space-y-1">
-                      <label htmlFor="birth_year_month" className="text-xs font-medium text-foreground">
-                        Birth Year & Month (YYYY-MM)
-                      </label>
+                    <div className="max-w-xs">
                       <Input
                         id="birth_year_month"
+                        label="Birth Year & Month (YYYY-MM)"
                         type="month"
                         value={birthYearMonth}
                         onChange={(e) => setBirthYearMonth(e.target.value)}
                         required
-                        aria-label="Birth year and month"
                       />
                     </div>
                     <Button type="submit" size="sm" disabled={actionLoading}>
@@ -291,31 +394,26 @@ export default function SafetySettingsPage() {
               </Card>
             )}
 
-            {/* Parental Consent Invitation Form (for Minors without verified guardian) */}
             {(settings.age_bracket === 'CHILD' || settings.age_bracket === 'TEEN') &&
               settings.age_assurance_level !== 'GUARDIAN_VERIFIED' && (
-                <Card className="border border-border">
+                <Card>
                   <CardHeader>
                     <CardTitle className="text-lg">Request Parental / Guardian Consent</CardTitle>
                     <CardDescription>
-                      Minor accounts require verified parental consent to unlock direct messaging with educators and
-                      collaborative community spaces.
+                      Minor accounts require verified parental consent to unlock educator direct messaging and community participation.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <form onSubmit={handleRequestConsent} className="space-y-4">
-                      <div className="max-w-md space-y-1">
-                        <label htmlFor="guardian_email" className="text-xs font-medium text-foreground">
-                          Parent or Guardian Email Address
-                        </label>
+                      <div className="max-w-md">
                         <Input
                           id="guardian_email"
+                          label="Parent or Guardian Email Address"
                           type="email"
                           placeholder="guardian@parental-protection.org"
                           value={guardianEmail}
                           onChange={(e) => setGuardianEmail(e.target.value)}
                           required
-                          aria-label="Guardian email"
                         />
                       </div>
                       <Button type="submit" size="sm" disabled={actionLoading}>
@@ -324,14 +422,13 @@ export default function SafetySettingsPage() {
                     </form>
 
                     {invitationDispatched && (
-                      <div className="p-4 rounded-lg bg-primary/5 border border-primary/20 space-y-2 text-xs">
+                      <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 dark:bg-primary/10 dark:border-primary/20 space-y-2 text-xs">
                         <p className="font-semibold text-foreground flex items-center gap-1.5">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                           Invitation Dispatched Securely
                         </p>
                         <p className="text-muted-foreground">
                           A single-use verification link has been sent directly to your guardian&apos;s email address.
-                          For security and COPPA compliance, the redemption token is never displayed in the scholar portal.
                         </p>
                       </div>
                     )}
@@ -339,26 +436,73 @@ export default function SafetySettingsPage() {
                 </Card>
               )}
 
-            {/* Statutory Privacy Rights (GDPR & COPPA) */}
-            <Card className="border border-border">
+            <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Statutory Privacy Controls (GDPR & COPPA)</CardTitle>
+                <CardTitle className="text-lg">{t('safety.blockedAccountsTitle')}</CardTitle>
                 <CardDescription>
-                  Download an archive of your academic records or initiate an authoritative account deletion and privacy
-                  tombstone.
+                  {t('safety.blockedAccountsDesc')}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form onSubmit={handleBlockUser} className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
+                  <div className="w-full sm:max-w-sm">
+                    <Input
+                      id="block_user_id"
+                      label={t('safety.blockIdLabel')}
+                      placeholder="00000000-0000-0000-0000-000000000000"
+                      value={blockUserIdInput}
+                      onChange={(e) => setBlockUserIdInput(e.target.value)}
+                    />
+                  </div>
+                  <Button type="submit" variant="outline" size="sm" disabled={actionLoading || !blockUserIdInput.trim()}>
+                    <UserX className="w-4 h-4 me-1.5" aria-hidden="true" />
+                    {t('safety.blockBtn')}
+                  </Button>
+                </form>
+
+                {blockedUsers.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{t('safety.noBlockedAccounts')}</p>
+                ) : (
+                  <div className="space-y-2">
+                    {blockedUsers.map((blk) => (
+                      <div
+                        key={blk.id}
+                        className="p-3 rounded-xl border border-surface-border bg-surface-elevated flex items-center justify-between gap-3 text-xs"
+                      >
+                        <span className="font-mono text-foreground" data-ltr="true">{blk.blocked_id}</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={actionLoading}
+                          aria-label={`${t('safety.unblockBtn')} ${blk.blocked_id}`}
+                          onClick={() => handleUnblockUser(blk.blocked_id)}
+                        >
+                          {t('safety.unblockBtn')}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">{t('safety.privacyTitle')}</CardTitle>
+                <CardDescription>
+                  {t('safety.privacyDesc')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Export */}
-                  <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+                  <div className="p-4 rounded-xl border border-surface-border bg-surface-elevated space-y-3">
                     <div className="flex items-center gap-2">
                       <Download className="w-5 h-5 text-primary" />
-                      <h4 className="font-semibold text-sm text-foreground">Export Account Data</h4>
+                      <h2 className="font-semibold text-sm text-foreground">Export Account Data</h2>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Generate a standardized JSON archive of your profile, learning completions, forum contributions,
-                      and badges.
+                      Generate a standardized JSON archive of your profile, learning completions, and contributions.
                     </p>
                     <Button
                       variant="outline"
@@ -370,15 +514,15 @@ export default function SafetySettingsPage() {
                     </Button>
                   </div>
 
-                  {/* Delete / Tombstone */}
-                  <div className="p-4 rounded-lg border border-destructive/20 bg-destructive/5 space-y-3">
-                    <div className="flex items-center gap-2 text-destructive">
+                  <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-500/20 dark:bg-rose-950/20 space-y-3">
+                    <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400">
                       <Trash2 className="w-5 h-5" />
-                      <h4 className="font-semibold text-sm">Account Deletion & Privacy Tombstone</h4>
+                      <h2 className="font-semibold text-sm">
+                        Account Deletion &amp; Privacy Tombstone
+                      </h2>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Initiates an irreversible privacy tombstone. PII is scrubbed, messages redacted, and guardian links
-                      severed after a 30-day cooling off period.
+                      Initiates a privacy tombstone after a 30-day cooling-off period.
                     </p>
                     <Button
                       variant="danger"
@@ -391,23 +535,22 @@ export default function SafetySettingsPage() {
                   </div>
                 </div>
 
-                {/* Privacy Requests History */}
                 {privacyRequests.length > 0 && (
-                  <div className="pt-4 border-t border-border">
-                    <h4 className="text-xs font-semibold uppercase text-foreground mb-3">
+                  <div className="pt-4 border-t border-surface-border">
+                    <h3 className="text-xs font-semibold uppercase text-foreground mb-3">
                       Recent Privacy Requests ({privacyRequests.length})
-                    </h4>
+                    </h3>
                     <div className="space-y-2">
                       {privacyRequests.map((req) => (
                         <div
                           key={req.id}
-                          className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between text-xs"
+                          className="p-3 rounded-xl border border-surface-border bg-surface-elevated flex flex-wrap items-center justify-between gap-2 text-xs"
                         >
                           <div className="flex items-center gap-2">
                             <Clock className="w-4 h-4 text-muted-foreground" />
                             <span className="font-semibold text-foreground">{req.request_type}</span>
                             <span className="text-muted-foreground">
-                              (Scheduled: {new Date(req.scheduled_for).toLocaleDateString()})
+                              (Scheduled: {formatDate(req.scheduled_for)})
                             </span>
                           </div>
                           <div className="flex items-center gap-2">
@@ -420,8 +563,7 @@ export default function SafetySettingsPage() {
                                 size="sm"
                                 disabled={actionLoading}
                                 onClick={() => handleCancelPrivacyRequest(req.id)}
-                                className="text-muted-foreground hover:text-destructive h-7 text-xs flex items-center gap-1"
-                                aria-label={`Cancel ${req.request_type} request`}
+                                className="text-muted-foreground hover:text-rose-600 h-7 text-xs flex items-center gap-1"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
                                 Cancel
@@ -436,7 +578,7 @@ export default function SafetySettingsPage() {
               </CardContent>
             </Card>
           </div>
-        ) : null}
+        )}
       </div>
     </AppShell>
   );

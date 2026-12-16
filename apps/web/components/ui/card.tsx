@@ -15,14 +15,15 @@ export function Card({
   onKeyDown,
   ...props
 }: CardProps) {
-  const variantStyles = {
-    default: 'bg-surface-card/70 border-surface-border',
-    elevated: 'bg-surface-elevated/70 border-surface-border/80 shadow-md',
-    bordered: 'bg-transparent border-surface-border',
-  }[variant] || 'bg-surface-card/70 border-surface-border';
+  const variantStyles =
+    {
+      default: 'bg-surface-card border-surface-border shadow-soft-card',
+      elevated: 'bg-surface-elevated border-surface-border shadow-md',
+      bordered: 'bg-surface-base border-surface-border',
+    }[variant] || 'bg-surface-card border-surface-border shadow-soft-card';
 
   const interactiveStyles = interactive
-    ? 'cursor-pointer hover:border-brand-indigo-500/50 hover:shadow-lg hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base transition-all duration-200 motion-reduce:hover:transform-none motion-reduce:transition-none'
+    ? 'cursor-pointer hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base transition-all duration-200 motion-reduce:hover:transform-none motion-reduce:transition-none'
     : '';
 
   const isButton = interactive && !!props.onClick;
@@ -47,7 +48,7 @@ export function Card({
       tabIndex={computedTabIndex}
       onKeyDown={handleKeyDown}
       className={cn(
-        'rounded-2xl border backdrop-blur-md text-slate-100 shadow-sm transition-all',
+        'rounded-2xl border text-foreground transition-all',
         variantStyles,
         interactiveStyles,
         className
@@ -66,7 +67,7 @@ export function CardHeader({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex flex-col space-y-1.5 p-6 border-b border-surface-border/60', className)}
+      className={cn('flex flex-col space-y-1.5 p-5 sm:p-6 border-b border-surface-border/80', className)}
       {...props}
     >
       {children}
@@ -81,7 +82,7 @@ export function CardTitle({
 }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-lg font-semibold leading-none tracking-tight text-white', className)}
+      className={cn('text-lg font-semibold leading-snug tracking-tight text-foreground', className)}
       {...props}
     >
       {children}
@@ -96,7 +97,7 @@ export function CardDescription({
 }: React.HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p
-      className={cn('text-sm text-slate-400 leading-relaxed', className)}
+      className={cn('text-sm text-muted-foreground leading-relaxed', className)}
       {...props}
     >
       {children}
@@ -110,7 +111,7 @@ export function CardContent({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('p-6', className)} {...props}>
+    <div className={cn('p-5 sm:p-6', className)} {...props}>
       {children}
     </div>
   );
@@ -123,7 +124,7 @@ export function CardFooter({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex items-center p-6 pt-0 border-t border-surface-border/60 mt-4', className)}
+      className={cn('flex items-center p-5 sm:p-6 pt-4 border-t border-surface-border/80', className)}
       {...props}
     >
       {children}

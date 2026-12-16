@@ -1,18 +1,23 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Avatar } from '@/components/ui/avatar';
 import { Dialog } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useToast } from '@/components/ui/toast';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
 import { apiClient, ApiError } from '@/lib/api-client';
 import { getCreatorEarnings, formatMonetaryAmount } from '@/lib/monetization';
 import { useI18n } from '@/lib/i18n';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import {
+  getSupabaseBrowserClient,
+  isSupabaseBrowserConfigured,
+} from '@/lib/supabase/client';
 import type {
   Course,
   CourseModule,
@@ -21,38 +26,34 @@ import type {
   ContentTier,
   CreatorChannel,
   CreatorEarningsSummary,
+  CreatorEligibilityEvaluation,
 } from '@platform/types';
 import { UserRole } from '@platform/types';
 import {
   Video,
   PlusCircle,
-  TrendingUp,
   Users,
   DollarSign,
   FileText,
-  CheckCircle2,
-  Clock,
-  Sparkles,
-  Eye,
-  MessageSquare,
   ShieldCheck,
   Edit3,
   Trash2,
-  MoreVertical,
   Upload,
   BookOpen,
-  ArrowRight,
-  Filter,
-  Lock,
   Plus,
   Code2,
-  ChevronRight,
   ExternalLink,
   Radio,
+  Lock,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 
-export default function CreatorPage() {
-  const { language, t } = useI18n();
+function CreatorStudioContent() {
+  const { language, t, formatDate } = useI18n();
+  const searchParams = useSearchParams();
+  const toast = useToast();
   const [currentUser, setCurrentUser] = useState<{ id: string; role: string; name: string } | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,12 +67,21 @@ export default function CreatorPage() {
   const [isLoadingEarnings, setIsLoadingEarnings] = useState(false);
   const [earningsError, setEarningsError] = useState<string | null>(null);
 
+  // Server-Authoritative Creator Eligibility State (P2.1)
+  const [eligibility, setEligibility] = useState<CreatorEligibilityEvaluation | null>(null);
+  const [isLoadingEligibility, setIsLoadingEligibility] = useState(false);
+  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
+  const [applyRequestedRole, setApplyRequestedRole] = useState<'CREATOR' | 'EDUCATOR' | 'RESEARCHER'>('CREATOR');
+  const [applyAffiliation, setApplyAffiliation] = useState('');
+  const [applyPortfolioUrl, setApplyPortfolioUrl] = useState('');
+  const [isSubmittingApply, setIsSubmittingApply] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+
   // New Course Modal State
   const [isNewCourseModalOpen, setIsNewCourseModalOpen] = useState(false);
 
   // Creator Channel State
   const [myChannel, setMyChannel] = useState<CreatorChannel | null>(null);
-  const [isLoadingChannel, setIsLoadingChannel] = useState(false);
   const [isChannelModalOpen, setIsChannelModalOpen] = useState(false);
   const [channelName, setChannelName] = useState('');
   const [channelSlug, setChannelSlug] = useState('');
@@ -95,6 +105,23 @@ export default function CreatorPage() {
   const [isLoadingSyllabus, setIsLoadingSyllabus] = useState(false);
   const [syllabusError, setSyllabusError] = useState<string | null>(null);
 
+  // Course Metadata Edit & Confirm Delete State
+  const [editingCourse, setEditingCourse] = useState<Course | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editSummary, setEditSummary] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editLevel, setEditLevel] = useState<CourseLevel>('BEGINNER');
+  const [editTier, setEditTier] = useState<ContentTier>('FREE');
+  const [editPriceCents, setEditPriceCents] = useState<number>(0);
+  const [isUpdatingCourse, setIsUpdatingCourse] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    type: 'course' | 'module' | 'lesson';
+    id: string;
+    title: string;
+    description: string;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   // New Module Form State
   const [newModuleTitle, setNewModuleTitle] = useState('');
   const [isSubmittingModule, setIsSubmittingModule] = useState(false);
@@ -115,6 +142,9 @@ export default function CreatorPage() {
   // Load User Session
   useEffect(() => {
     async function loadUser() {
+      if (!isSupabaseBrowserConfigured()) {
+        return;
+      }
       try {
         const supabase = getSupabaseBrowserClient();
         const {
@@ -160,29 +190,8 @@ export default function CreatorPage() {
     }
   }, [currentUser]);
 
-  useEffect(() => {
-    if (currentUser?.id) {
-      fetchInstructorCourses(currentUser.id);
-      fetchMyChannel();
-
-      // Fetch creator earnings if user has creator credentials
-      const isCreatorOrAdmin = ([
-        UserRole.EDUCATOR,
-        UserRole.CREATOR,
-        UserRole.RESEARCHER,
-        UserRole.ADMIN,
-      ] as string[]).includes(currentUser.role);
-
-      if (isCreatorOrAdmin) {
-        fetchEarnings();
-      }
-    } else {
-      setIsLoading(false);
-    }
-  }, [currentUser, fetchInstructorCourses]);
-
   // Fetch Creator Earnings: GET /api/v1/monetization/creator/earnings
-  const fetchEarnings = async () => {
+  const fetchEarnings = useCallback(async () => {
     setIsLoadingEarnings(true);
     setEarningsError(null);
     try {
@@ -200,15 +209,58 @@ export default function CreatorPage() {
     } finally {
       setIsLoadingEarnings(false);
     }
+  }, []);
+
+  // Fetch Server-Authoritative Creator Eligibility: GET /api/v1/creator/eligibility
+  const fetchEligibility = useCallback(async () => {
+    setIsLoadingEligibility(true);
+    try {
+      const res = await apiClient<CreatorEligibilityEvaluation>('creator/eligibility');
+      if (res.success && res.data) {
+        setEligibility(res.data);
+        return res.data;
+      }
+    } catch {
+      // Unauthenticated or API unavailable — leave fail-closed null state
+    } finally {
+      setIsLoadingEligibility(false);
+    }
+    return null;
+  }, []);
+
+  const handleApplyForVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmittingApply(true);
+    setApplyError(null);
+    try {
+      const res = await apiClient<CreatorEligibilityEvaluation>('creator/eligibility/apply', {
+        method: 'POST',
+        body: JSON.stringify({
+          requested_role: applyRequestedRole,
+          affiliation: applyAffiliation.trim() || undefined,
+          portfolio_url: applyPortfolioUrl.trim() || undefined,
+        }),
+      });
+      if (res.success && res.data) {
+        setEligibility(res.data);
+        setIsApplyModalOpen(false);
+        toast.success('Creator verification request submitted for administrative review.');
+      }
+    } catch (err) {
+      const apiErr = err as ApiError;
+      setApplyError(apiErr.message || 'Unable to submit creator verification request.');
+    } finally {
+      setIsSubmittingApply(false);
+    }
   };
 
   // Fetch Creator's Channel
-  const fetchMyChannel = async () => {
-    setIsLoadingChannel(true);
+  const fetchMyChannel = useCallback(async () => {
+    if (!currentUser?.id) return;
     try {
       const res = await apiClient<CreatorChannel[]>('channels?limit=50');
       if (res.success && Array.isArray(res.data)) {
-        const found = res.data.find((ch) => ch.owner_id === currentUser?.id);
+        const found = res.data.find((ch) => ch.owner_id === currentUser.id);
         if (found) {
           setMyChannel(found);
           setChannelName(found.name);
@@ -218,10 +270,32 @@ export default function CreatorPage() {
       }
     } catch {
       // Channel lookup failed
-    } finally {
-      setIsLoadingChannel(false);
     }
-  };
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (currentUser?.id) {
+      fetchInstructorCourses(currentUser.id);
+      fetchMyChannel();
+
+      void (async () => {
+        const evalResult = await fetchEligibility();
+        if (evalResult?.can_access_monetization_earnings) {
+          fetchEarnings();
+        }
+      })();
+    } else {
+      setIsLoading(false);
+    }
+  }, [currentUser, fetchInstructorCourses, fetchMyChannel, fetchEligibility, fetchEarnings]);
+
+  // Honor ?channel= query param for deep linking to Broadcast Channel management
+  useEffect(() => {
+    const channelParam = searchParams.get('channel');
+    if (channelParam) {
+      setIsChannelModalOpen(true);
+    }
+  }, [searchParams]);
 
   // Create or Update Channel
   const handleSaveChannel = async (e: React.FormEvent) => {
@@ -344,10 +418,52 @@ export default function CreatorPage() {
         if (selectedCourse?.id === course.id) {
           setSelectedCourse((prev) => (prev ? { ...prev, is_published: !prev.is_published } : null));
         }
+        toast.success(!course.is_published ? 'Course published to catalog.' : 'Course moved to draft.');
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(`Failed to update publication status: ${apiErr.message}`);
+      toast.error(`Failed to update publication status: ${apiErr.message}`);
+    }
+  };
+
+  // Open Course Metadata Edit Dialog
+  const openEditCourse = (course: Course) => {
+    setEditingCourse(course);
+    setEditTitle(course.title);
+    setEditSummary(course.summary || '');
+    setEditDescription(course.description || '');
+    setEditLevel(course.level);
+    setEditTier(course.tier);
+    setEditPriceCents(course.price_cents || 0);
+  };
+
+  // Save Updated Course Metadata: PATCH /api/v1/courses/:id
+  const handleUpdateCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCourse || !editTitle.trim()) return;
+    setIsUpdatingCourse(true);
+    try {
+      const res = await apiClient<Course>(`courses/${editingCourse.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          summary: editSummary.trim() || undefined,
+          description: editDescription.trim(),
+          level: editLevel,
+          tier: editTier,
+          price_cents: editTier === 'PREMIUM' ? editPriceCents : 0,
+        }),
+      });
+      if (res.success && res.data) {
+        setCourses((prev) => prev.map((c) => (c.id === editingCourse.id ? { ...c, ...res.data } : c)));
+        setEditingCourse(null);
+        toast.success('Course details updated.');
+      }
+    } catch (err) {
+      const apiErr = err as ApiError;
+      toast.error(`Failed to update course: ${apiErr.message}`);
+    } finally {
+      setIsUpdatingCourse(false);
     }
   };
 
@@ -367,6 +483,7 @@ export default function CreatorPage() {
 
       if (res.success && res.data) {
         setNewModuleTitle('');
+        toast.success('Syllabus module added.');
         // Refresh syllabus
         const updatedCourse = await apiClient<Course>(`courses/${selectedCourse.id}`);
         if (updatedCourse.success && updatedCourse.data) {
@@ -375,7 +492,7 @@ export default function CreatorPage() {
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(`Failed to add module: ${apiErr.message}`);
+      toast.error(`Failed to add module: ${apiErr.message}`);
     } finally {
       setIsSubmittingModule(false);
     }
@@ -424,6 +541,7 @@ export default function CreatorPage() {
         setNewLessonCodeStarter('');
         setNewLessonCodeAssertions('');
         setNewLessonResourceUrl('');
+        toast.success('Lesson added to module.');
         // Refresh syllabus
         const updatedCourse = await apiClient<Course>(`courses/${selectedCourse.id}`);
         if (updatedCourse.success && updatedCourse.data) {
@@ -432,68 +550,81 @@ export default function CreatorPage() {
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(`Failed to add lesson: ${apiErr.message}`);
+      toast.error(`Failed to add lesson: ${apiErr.message}`);
     } finally {
       setIsSubmittingLesson(false);
     }
   };
 
-  // Delete Course: DELETE /api/v1/courses/:id
-  const handleDeleteCourse = async (courseId: string) => {
-    if (!confirm('Are you sure you want to delete this course and its syllabus? This action cannot be undone.')) {
-      return;
-    }
-
-    try {
-      await apiClient(`courses/${courseId}`, { method: 'DELETE' });
-      setCourses((prev) => prev.filter((c) => c.id !== courseId));
-      if (selectedCourse?.id === courseId) {
-        setIsSyllabusModalOpen(false);
-        setSelectedCourse(null);
-      }
-    } catch (err) {
-      const apiErr = err as ApiError;
-      alert(`Failed to delete course: ${apiErr.message}`);
-    }
+  // Request Confirmation for Course / Module / Lesson Deletion
+  const handleDeleteCourse = (courseId: string) => {
+    setPendingDelete({
+      type: 'course',
+      id: courseId,
+      title: 'Delete Course Track?',
+      description: 'Are you sure you want to delete this course and its entire syllabus? This action cannot be undone.',
+    });
   };
 
-  // Delete Module: DELETE /api/v1/modules/:id
-  const handleDeleteModule = async (moduleId: string) => {
+  const handleDeleteModule = (moduleId: string) => {
     if (!selectedCourse) return;
-    if (!confirm('Delete this module and all of its associated lessons?')) return;
-
-    try {
-      await apiClient(`modules/${moduleId}`, { method: 'DELETE' });
-      const updated = await apiClient<Course>(`courses/${selectedCourse.id}`);
-      if (updated.success && updated.data) {
-        setSelectedCourse(updated.data);
-      }
-      if (currentUser?.id) {
-        fetchInstructorCourses(currentUser.id);
-      }
-    } catch (err) {
-      const apiErr = err as ApiError;
-      alert(`Failed to delete module: ${apiErr.message}`);
-    }
+    setPendingDelete({
+      type: 'module',
+      id: moduleId,
+      title: 'Delete Syllabus Module?',
+      description: 'Delete this module and all of its associated lessons? This action cannot be undone.',
+    });
   };
 
-  // Delete Lesson: DELETE /api/v1/lessons/:id
-  const handleDeleteLesson = async (lessonId: string) => {
+  const handleDeleteLesson = (lessonId: string) => {
     if (!selectedCourse) return;
-    if (!confirm('Delete this lesson?')) return;
+    setPendingDelete({
+      type: 'lesson',
+      id: lessonId,
+      title: 'Delete Lesson?',
+      description: 'Remove this lecture from the syllabus? This action cannot be undone.',
+    });
+  };
 
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    setIsDeleting(true);
     try {
-      await apiClient(`lessons/${lessonId}`, { method: 'DELETE' });
-      const updated = await apiClient<Course>(`courses/${selectedCourse.id}`);
-      if (updated.success && updated.data) {
-        setSelectedCourse(updated.data);
+      if (pendingDelete.type === 'course') {
+        await apiClient(`courses/${pendingDelete.id}`, { method: 'DELETE' });
+        setCourses((prev) => prev.filter((c) => c.id !== pendingDelete.id));
+        if (selectedCourse?.id === pendingDelete.id) {
+          setIsSyllabusModalOpen(false);
+          setSelectedCourse(null);
+        }
+        toast.success('Course deleted.');
+      } else if (pendingDelete.type === 'module' && selectedCourse) {
+        await apiClient(`modules/${pendingDelete.id}`, { method: 'DELETE' });
+        const updated = await apiClient<Course>(`courses/${selectedCourse.id}`);
+        if (updated.success && updated.data) {
+          setSelectedCourse(updated.data);
+        }
+        if (currentUser?.id) {
+          fetchInstructorCourses(currentUser.id);
+        }
+        toast.success('Module deleted.');
+      } else if (pendingDelete.type === 'lesson' && selectedCourse) {
+        await apiClient(`lessons/${pendingDelete.id}`, { method: 'DELETE' });
+        const updated = await apiClient<Course>(`courses/${selectedCourse.id}`);
+        if (updated.success && updated.data) {
+          setSelectedCourse(updated.data);
+        }
+        if (currentUser?.id) {
+          fetchInstructorCourses(currentUser.id);
+        }
+        toast.success('Lesson deleted.');
       }
-      if (currentUser?.id) {
-        fetchInstructorCourses(currentUser.id);
-      }
+      setPendingDelete(null);
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(`Failed to delete lesson: ${apiErr.message}`);
+      toast.error(`Failed to delete ${pendingDelete.type}: ${apiErr.message}`);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -513,11 +644,20 @@ export default function CreatorPage() {
       ? (ratedCourses.reduce((sum, c) => sum + Number(c.rating), 0) / ratedCourses.length).toFixed(1)
       : '—';
 
+  const effectiveRole = eligibility?.role || currentUser?.role;
   const isInstructorRole =
-    currentUser?.role &&
+    effectiveRole &&
     ([UserRole.EDUCATOR, UserRole.CREATOR, UserRole.RESEARCHER, UserRole.ADMIN] as string[]).includes(
-      currentUser.role
+      effectiveRole
     );
+  const canPublishPaidCourses = eligibility?.can_publish_paid_courses ?? false;
+  const canApplyForVerification =
+    eligibility != null &&
+    eligibility.age_bracket === 'ADULT' &&
+    !eligibility.restriction_codes.includes('AGE_ASSURANCE_INSUFFICIENT') &&
+    !eligibility.restriction_codes.includes('ACCOUNT_BANNED') &&
+    !eligibility.restriction_codes.includes('ACCOUNT_TOMBSTONED') &&
+    (eligibility.verification_status === 'NONE' || eligibility.verification_status === 'REJECTED');
 
   return (
     <AppShell>
@@ -525,10 +665,10 @@ export default function CreatorPage() {
         {/* Creator Studio Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-surface-border/60">
           <div>
-            <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-foreground tracking-tight flex items-center gap-2">
               <Video className="w-6 h-6 text-amber-400" /> {t('creator.studioTitle')}
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {t('creator.studioSubtitle')}
             </p>
           </div>
@@ -554,164 +694,313 @@ export default function CreatorPage() {
           </div>
         </div>
 
-        {/* Role Notice Banner if Student */}
-        {!isInstructorRole && currentUser && (
-          <div className="p-4 rounded-2xl bg-amber-950/30 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold text-white">Academic Creator Certification</p>
-              <p className="text-slate-300 mt-0.5 leading-relaxed">
-                Course creation is governed by Learnova&apos;s Zero-Trust academic protocol. Verified educators, researchers, and creators author peer-reviewed tracks. You may create drafts; platform verification applies upon release.
-              </p>
+        {/* Server-Authoritative Creator Eligibility & Safeguarding Card */}
+        {currentUser && (
+          <Card variant="elevated" className="p-5 border-surface-border space-y-3" data-testid="creator-eligibility-card">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                {eligibility?.overall_status === 'ELIGIBLE' ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+                ) : eligibility?.overall_status === 'PENDING_VERIFICATION' ? (
+                  <Clock className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                ) : eligibility?.overall_status === 'RESTRICTED_AGE' || eligibility?.overall_status === 'ACCOUNT_RESTRICTED' ? (
+                  <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+                ) : (
+                  <ShieldCheck className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-bold text-foreground">Creator Eligibility &amp; Academic Verification</h2>
+                    {eligibility && (
+                      <>
+                        <Badge
+                          variant={
+                            eligibility.verification_status === 'VERIFIED'
+                              ? 'success'
+                              : eligibility.verification_status === 'PENDING'
+                              ? 'warning'
+                              : eligibility.verification_status === 'REJECTED'
+                              ? 'danger'
+                              : 'outline'
+                          }
+                          className="text-[10px]"
+                        >
+                          Verification: {eligibility.verification_status}
+                        </Badge>
+                        <Badge variant="secondary" className="text-[10px]">
+                          Age Group: {eligibility.age_bracket}
+                        </Badge>
+                        <Badge
+                          variant={eligibility.can_receive_payouts ? 'success' : 'outline'}
+                          className="text-[10px]"
+                        >
+                          {eligibility.can_receive_payouts ? 'Payouts Enabled' : 'Payouts Locked'}
+                        </Badge>
+                      </>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {isLoadingEligibility
+                      ? 'Evaluating creator verification, age assurance, and payout eligibility...'
+                      : eligibility?.summary_message ||
+                        'Course authoring and monetization are verified server-side. Free educational tracks remain separated from adult commercial monetization.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {canApplyForVerification && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      setApplyError(null);
+                      setIsApplyModalOpen(true);
+                    }}
+                  >
+                    Apply for Academic Verification
+                  </Button>
+                )}
+                {eligibility?.overall_status === 'RESTRICTED_AGE' && (
+                  <Link href="/profile/safety">
+                    <Button size="sm" variant="outline">
+                      Safety &amp; Age Settings
+                    </Button>
+                  </Link>
+                )}
+              </div>
             </div>
-          </div>
+
+            {eligibility && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-surface-border/60 text-[11px]">
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface-subtle">
+                  <span className="text-muted-foreground">Free Educational Tracks</span>
+                  <span className={eligibility.can_author_educational_content ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-500 font-semibold'}>
+                    {eligibility.can_author_educational_content ? 'Allowed' : 'Restricted'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface-subtle">
+                  <span className="text-muted-foreground">Paid Course Monetization</span>
+                  <span className={eligibility.can_publish_paid_courses ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-amber-600 dark:text-amber-400 font-semibold'}>
+                    {eligibility.can_publish_paid_courses ? 'Eligible' : 'Locked'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface-subtle">
+                  <span className="text-muted-foreground">Live Payout Disbursements</span>
+                  <span className="text-muted-foreground font-semibold flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    {eligibility.can_receive_payouts ? 'Active' : 'Not Onboarded'}
+                  </span>
+                </div>
+              </div>
+            )}
+          </Card>
         )}
 
         {/* Real Creator Analytics Metrics Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card variant="elevated" className="p-5 space-y-2 border-surface-border">
-            <span className="text-xs text-slate-400 flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-brand-indigo-400" /> {t('creator.activeStudents')}
+            <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-primary" /> {t('creator.activeStudents')}
             </span>
-            <p className="text-2xl font-bold text-white">{totalStudents.toLocaleString()}</p>
-            <p className="text-[11px] text-slate-400">Across all published tracks</p>
+            <p className="text-2xl font-bold text-foreground">{totalStudents.toLocaleString()}</p>
+            <p className="text-[11px] text-muted-foreground">Across all published tracks</p>
           </Card>
 
           <Card variant="elevated" className="p-5 space-y-2 border-surface-border">
-            <span className="text-xs text-slate-400 flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400" /> Average Track Rating
             </span>
             <p className="text-2xl font-bold text-emerald-400 font-mono">
               {avgRating !== '—' ? `${avgRating} ★` : '—'}
             </p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               {ratedCourses.length} rated tracks
             </p>
           </Card>
 
           <Card variant="elevated" className="p-5 space-y-2 border-surface-border">
-            <span className="text-xs text-slate-400 flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-brand-cyan-400" /> {t('creator.publishedCourses')}
+            <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-cyan-600 dark:text-cyan-400" /> {t('creator.publishedCourses')}
             </span>
-            <p className="text-2xl font-bold text-white">{courses.length}</p>
-            <p className="text-[11px] text-slate-400">{publishedCount} Published • {courses.length - publishedCount} Drafts</p>
+            <p className="text-2xl font-bold text-foreground">{courses.length}</p>
+            <p className="text-[11px] text-muted-foreground">{publishedCount} Published • {courses.length - publishedCount} Drafts</p>
           </Card>
 
           <Card variant="elevated" className="p-5 space-y-2 border-surface-border">
-            <span className="text-xs text-slate-400 flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground flex items-center gap-1.5">
               <DollarSign className="w-4 h-4 text-emerald-400" /> {t('creator.tabsEarnings')} (85%)
             </span>
             <p className="text-2xl font-bold text-emerald-400 font-mono">
               {formatMonetaryAmount(creatorEarnings?.total_net_cents || 0, 'USD', language)}
             </p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               {t('creator.totalRevenue')}: {formatMonetaryAmount(creatorEarnings?.total_gross_cents || 0, 'USD', language)}
             </p>
           </Card>
         </div>
 
         {/* Creator Financials & Payouts Breakdown (M6.4) */}
-        {isInstructorRole && (
+        {(isInstructorRole || eligibility?.can_access_monetization_earnings) && (
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
               <div>
-                <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+                <h2 className="text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
                   <DollarSign className="w-5 h-5 text-emerald-400" /> Monetization &amp; Revenue Analytics
                 </h2>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-muted-foreground">
                   Authoritative financial accounting under PLATFORM_REVENUE_SPLIT (85% Creator / 15% Platform).
                 </p>
               </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                isLoading={isLoadingEarnings}
-                onClick={fetchEarnings}
-              >
-                Refresh Earnings
-              </Button>
+              {eligibility?.can_access_monetization_earnings && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  isLoading={isLoadingEarnings}
+                  onClick={fetchEarnings}
+                >
+                  Refresh Earnings
+                </Button>
+              )}
             </div>
 
-            {earningsError && (
-              <div className="p-4 rounded-xl bg-amber-950/30 border border-amber-500/30 text-amber-200 text-xs">
-                {earningsError}
+            {eligibility && !eligibility.can_access_monetization_earnings ? (
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 dark:bg-amber-950/30 dark:border-amber-500/30 dark:text-amber-200 text-xs flex items-start gap-2.5">
+                <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Monetization &amp; Earnings Locked</p>
+                  <p className="mt-0.5 opacity-90">{eligibility.summary_message}</p>
+                </div>
               </div>
+            ) : (
+              <>
+                {earningsError && (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 dark:bg-amber-950/30 dark:border-amber-500/30 dark:text-amber-200 text-xs">
+                    {earningsError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                    <span className="text-[11px] text-muted-foreground">{t('creator.totalRevenue')}</span>
+                    <p className="text-xl font-bold text-foreground font-mono">
+                      {formatMonetaryAmount(creatorEarnings?.total_gross_cents || 0, creatorEarnings?.currency || 'USD', language)}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">100% Student transactions</p>
+                  </Card>
+
+                  <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                    <span className="text-[11px] text-muted-foreground">Platform Infrastructure (15%)</span>
+                    <p className="text-xl font-bold text-foreground-secondary font-mono">
+                      {formatMonetaryAmount(creatorEarnings?.total_platform_fee_cents || 0, creatorEarnings?.currency || 'USD', language)}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">Hosting, AI compute &amp; streaming</p>
+                  </Card>
+
+                  <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                    <span className="text-[11px] text-muted-foreground">Available Ledger Balance</span>
+                    <p className={`text-xl font-bold font-mono ${(creatorEarnings?.available_balance_cents || 0) < 0 ? 'text-rose-500' : 'text-emerald-400'}`}>
+                      {formatMonetaryAmount(creatorEarnings?.available_balance_cents || 0, creatorEarnings?.currency || 'USD', language)}
+                    </p>
+                    <p className="text-[10px] text-amber-600 dark:text-amber-300">
+                      {eligibility?.can_receive_payouts && creatorEarnings?.can_receive_payouts
+                        ? 'Eligible for scheduled payout'
+                        : 'Ledger availability does not authorize payouts until provider onboarding completes'}
+                    </p>
+                  </Card>
+
+                  <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
+                    <span className="text-[11px] text-muted-foreground">Pending Settlement (T+N) &amp; Holds</span>
+                    <p className="text-xl font-bold text-foreground font-mono">
+                      {formatMonetaryAmount(
+                        (creatorEarnings?.pending_settlement_cents || 0) + (creatorEarnings?.held_balance_cents || 0),
+                        creatorEarnings?.currency || 'USD',
+                        language
+                      )}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">
+                      Reversed: {formatMonetaryAmount(creatorEarnings?.reversed_amount_cents || 0, creatorEarnings?.currency || 'USD', language)} &bull; Paid:{' '}
+                      {formatMonetaryAmount(creatorEarnings?.lifetime_paid_cents || 0, creatorEarnings?.currency || 'USD', language)}
+                    </p>
+                  </Card>
+                </div>
+
+                {creatorEarnings?.balances_by_currency && creatorEarnings.balances_by_currency.length > 0 && (
+                  <Card variant="default" className="p-4 border-surface-border/70 space-y-2">
+                    <h3 className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                      Per-Currency Ledger Breakdown (No Cross-Currency Mixing)
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-start text-xs">
+                        <thead>
+                          <tr className="border-b border-surface-border text-muted-foreground">
+                            <th className="py-1.5">Currency</th>
+                            <th className="py-1.5">Gross</th>
+                            <th className="py-1.5">Pending T+N</th>
+                            <th className="py-1.5">Held</th>
+                            <th className="py-1.5">Reversed</th>
+                            <th className="py-1.5">Settled Available</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-surface-border/40 font-mono">
+                          {creatorEarnings.balances_by_currency.map((b) => (
+                            <tr key={b.currency}>
+                              <td className="py-1.5 font-semibold">{b.currency}</td>
+                              <td className="py-1.5">{formatMonetaryAmount(b.gross_minor_units, b.currency, language)}</td>
+                              <td className="py-1.5">{formatMonetaryAmount(b.pending_settlement_minor_units, b.currency, language)}</td>
+                              <td className="py-1.5">{formatMonetaryAmount(b.held_minor_units, b.currency, language)}</td>
+                              <td className="py-1.5">{formatMonetaryAmount(b.reversed_minor_units, b.currency, language)}</td>
+                              <td className={`py-1.5 ${b.available_balance_minor_units < 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
+                                {formatMonetaryAmount(b.available_balance_minor_units, b.currency, language)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                )}
+              </>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
-                <span className="text-[11px] text-slate-400">{t('creator.totalRevenue')}</span>
-                <p className="text-xl font-bold text-white font-mono">
-                  {formatMonetaryAmount(creatorEarnings?.total_gross_cents || 0, 'USD', language)}
-                </p>
-                <p className="text-[10px] text-slate-400">100% Student transactions</p>
-              </Card>
-
-              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
-                <span className="text-[11px] text-slate-400">Platform Infrastructure (15%)</span>
-                <p className="text-xl font-bold text-slate-300 font-mono">
-                  {formatMonetaryAmount(creatorEarnings?.total_platform_fee_cents || 0, 'USD', language)}
-                </p>
-                <p className="text-[10px] text-slate-400">Hosting, AI compute &amp; streaming</p>
-              </Card>
-
-              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
-                <span className="text-[11px] text-slate-400">Available Balance</span>
-                <p className="text-xl font-bold text-emerald-400 font-mono">
-                  {formatMonetaryAmount(creatorEarnings?.available_balance_cents || 0, 'USD', language)}
-                </p>
-                <p className="text-[10px] text-emerald-400/80">Ready for scheduled payout</p>
-              </Card>
-
-              <Card variant="default" className="p-4 space-y-1.5 border-surface-border/70">
-                <span className="text-[11px] text-slate-400">Pending &amp; Paid Disbursals</span>
-                <p className="text-xl font-bold text-white font-mono">
-                  {formatMonetaryAmount(creatorEarnings?.pending_payout_cents || 0, 'USD', language)}
-                </p>
-                <p className="text-[10px] text-slate-400">
-                  Lifetime Paid: {formatMonetaryAmount(creatorEarnings?.lifetime_paid_cents || 0, 'USD', language)}
-                </p>
-              </Card>
-            </div>
 
             {/* Payout Records Table */}
             <Card variant="elevated" className="p-5 border-surface-border space-y-3">
-              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
                 Recent Disbursals &amp; Payout Records
               </h3>
               {creatorEarnings?.payout_records && creatorEarnings.payout_records.length > 0 ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-start text-xs">
                     <thead>
-                      <tr className="border-b border-surface-border text-slate-400">
+                      <tr className="border-b border-surface-border text-muted-foreground">
                         <th className="py-2">Payout ID</th>
                         <th className="py-2">Amount</th>
                         <th className="py-2">Status</th>
                         <th className="py-2">Initiated</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-surface-border/40 text-slate-200">
+                    <tbody className="divide-y divide-surface-border/40 text-foreground">
                       {creatorEarnings.payout_records.map((p) => (
                         <tr key={p.id}>
-                          <td className="py-2 font-mono text-[11px] text-slate-400">{p.id}</td>
-                          <td className="py-2 font-mono font-medium text-white">
+                          <td className="py-2 font-mono text-[11px] text-muted-foreground">{p.id}</td>
+                          <td className="py-2 font-mono font-medium text-foreground">
                             {formatMonetaryAmount(p.amount_cents, p.currency, language)}
                           </td>
                           <td className="py-2">
                             <span
                               className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
                                 p.status === 'PAID'
-                                  ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-500/30'
                                   : p.status === 'PENDING'
-                                  ? 'bg-amber-950/60 text-amber-400 border border-amber-500/30'
-                                  : 'bg-slate-800 text-slate-300'
+                                  ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-400 dark:border-amber-500/30'
+                                  : 'bg-surface-subtle text-foreground-secondary border border-surface-border'
                               }`}
                             >
                               {p.status}
                             </span>
                           </td>
-                          <td className="py-2 text-slate-400 text-[11px]">
-                            {new Date(p.created_at).toLocaleDateString()}
+                          <td className="py-2 text-muted-foreground text-[11px]">
+                            {formatDate(p.created_at)}
                           </td>
                         </tr>
                       ))}
@@ -719,7 +1008,7 @@ export default function CreatorPage() {
                   </table>
                 </div>
               ) : (
-                <p className="text-xs text-slate-400 italic py-2">
+                <p className="text-xs text-muted-foreground italic py-2">
                   No previous disbursals recorded. Available earnings accumulate automatically towards the next scheduled settlement cycle.
                 </p>
               )}
@@ -731,10 +1020,10 @@ export default function CreatorPage() {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-surface-border/60">
             <div>
-              <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-brand-indigo-400" /> Course Tracks &amp; Syllabus Manager
+              <h2 className="text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-primary" /> Course Tracks &amp; Syllabus Manager
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-muted-foreground">
                 Author and manage your verified academic tracks, curriculum modules, and interactive lectures.
               </p>
             </div>
@@ -747,8 +1036,8 @@ export default function CreatorPage() {
                   onClick={() => setActiveTab(tab)}
                   className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                     activeTab === tab
-                      ? 'bg-brand-indigo-600 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-primary text-white shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {tab === 'ALL'
@@ -780,30 +1069,30 @@ export default function CreatorPage() {
           ) : (
             <div className="rounded-2xl border border-surface-border overflow-hidden bg-surface-card/60 shadow-lg">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-surface-elevated/70 text-slate-400 font-semibold border-b border-surface-border/70 uppercase tracking-wider text-[10px]">
+                <table className="w-full text-start text-xs">
+                  <thead className="bg-surface-elevated/70 text-muted-foreground font-semibold border-b border-surface-border/70 uppercase tracking-wider text-[10px]">
                     <tr>
                       <th className="py-3.5 px-4">Title &amp; Tier</th>
                       <th className="py-3.5 px-4">Status</th>
                       <th className="py-3.5 px-4">Level</th>
                       <th className="py-3.5 px-4">Enrolled</th>
                       <th className="py-3.5 px-4">Rating</th>
-                      <th className="py-3.5 px-4 text-right">Actions</th>
+                      <th className="py-3.5 px-4 text-end">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-surface-border/50 text-slate-200">
+                  <tbody className="divide-y divide-surface-border/50 text-foreground">
                     {filteredCourses.map((c) => (
                       <tr key={c.id} className="hover:bg-surface-elevated/40 transition-colors group">
                         <td className="py-3.5 px-4 max-w-sm">
-                          <p className="font-semibold text-white group-hover:text-brand-indigo-300 transition-colors line-clamp-1">
+                          <p className="font-semibold text-foreground group-hover:text-primary transition-colors line-clamp-1">
                             {c.title}
                           </p>
                           <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[10px] font-mono text-slate-400">
-                              {c.tier === 'FREE' ? 'Free Track' : `$${((c.price_cents || 0) / 100).toFixed(2)}`}
+                            <span className="text-[10px] font-mono text-muted-foreground">
+                              {c.tier === 'FREE' ? 'Free Track' : formatMonetaryAmount(c.price_cents || 0, 'USD', language)}
                             </span>
-                            <span className="text-slate-600">•</span>
-                            <span className="text-[10px] font-mono text-brand-indigo-400">
+                            <span className="text-muted-foreground">•</span>
+                            <span className="text-[10px] font-mono text-primary">
                               /{c.slug}
                             </span>
                           </div>
@@ -813,20 +1102,20 @@ export default function CreatorPage() {
                             {c.is_published ? 'Published' : 'Draft'}
                           </Badge>
                         </td>
-                        <td className="py-3.5 px-4 font-mono text-slate-300">
+                        <td className="py-3.5 px-4 font-mono text-foreground-secondary">
                           {c.level}
                         </td>
-                        <td className="py-3.5 px-4 font-mono text-slate-300">
+                        <td className="py-3.5 px-4 font-mono text-foreground-secondary">
                           {c.enrolled_count} students
                         </td>
                         <td className="py-3.5 px-4 font-mono">
                           {c.rating > 0 ? (
                             <span className="text-amber-400">{Number(c.rating).toFixed(1)} ★</span>
                           ) : (
-                            <span className="text-slate-500">Unrated</span>
+                            <span className="text-muted-foreground">Unrated</span>
                           )}
                         </td>
-                        <td className="py-3.5 px-4 text-right">
+                        <td className="py-3.5 px-4 text-end">
                           <div className="flex items-center justify-end gap-2">
                             <Button
                               size="sm"
@@ -838,6 +1127,16 @@ export default function CreatorPage() {
                             </Button>
                             <Button
                               size="sm"
+                              variant="ghost"
+                              className="h-7 text-xs px-2"
+                              title="Edit course metadata"
+                              aria-label={`Edit metadata for ${c.title}`}
+                              onClick={() => openEditCourse(c)}
+                            >
+                              <Edit3 className="w-3.5 h-3.5 text-muted-foreground" />
+                            </Button>
+                            <Button
+                              size="sm"
                               variant={c.is_published ? 'outline' : 'primary'}
                               className="h-7 text-xs px-2.5"
                               onClick={() => handleTogglePublish(c)}
@@ -845,14 +1144,15 @@ export default function CreatorPage() {
                               {c.is_published ? 'Unpublish' : 'Publish'}
                             </Button>
                             <Link href={`/courses/${c.slug || c.id}`}>
-                              <Button size="sm" variant="ghost" className="h-7 text-xs px-2">
-                                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+                              <Button size="sm" variant="ghost" className="h-7 text-xs px-2" aria-label={`Open course ${c.title}`}>
+                                <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
                               </Button>
                             </Link>
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="h-7 text-xs px-2 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40"
+                              className="h-7 text-xs px-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                              aria-label={`Delete course ${c.title}`}
                               onClick={() => handleDeleteCourse(c.id)}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -878,13 +1178,13 @@ export default function CreatorPage() {
         >
           <form onSubmit={handleCreateCourse} className="space-y-4 pt-1">
             {courseModalError && (
-              <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-500/30 dark:text-rose-200 text-xs">
                 {courseModalError}
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
                 Course Title *
               </label>
               <input
@@ -893,19 +1193,32 @@ export default function CreatorPage() {
                 placeholder="e.g. Distributed Systems Architecture: Consensus & Consistency"
                 value={courseTitle}
                 onChange={(e) => setCourseTitle(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                Custom URL Slug (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. distributed-consensus-architecture"
+                value={courseSlug}
+                onChange={(e) => setCourseSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs font-mono text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-foreground-secondary mb-1">
                   Difficulty Level
                 </label>
                 <select
                   value={courseLevel}
                   onChange={(e) => setCourseLevel(e.target.value as CourseLevel)}
-                  className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                  className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                 >
                   <option value="BEGINNER">Beginner</option>
                   <option value="INTERMEDIATE">Intermediate</option>
@@ -915,23 +1228,32 @@ export default function CreatorPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-foreground-secondary mb-1">
                   Pricing Tier
                 </label>
                 <select
                   value={courseTier}
                   onChange={(e) => setCourseTier(e.target.value as ContentTier)}
-                  className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                  className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                 >
                   <option value="FREE">Free Track</option>
-                  <option value="PREMIUM">Premium Track</option>
+                  <option value="PREMIUM" disabled={!canPublishPaidCourses}>
+                    {canPublishPaidCourses
+                      ? 'Premium Track'
+                      : 'Premium Track (Requires Verified Adult Creator)'}
+                  </option>
                 </select>
+                {!canPublishPaidCourses && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+                    Paid monetization is locked until adult assurance and creator verification are approved.
+                  </p>
+                )}
               </div>
             </div>
 
             {courseTier === 'PREMIUM' && (
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-foreground-secondary mb-1">
                   Price in Cents (e.g. 4900 = $49.00)
                 </label>
                 <input
@@ -939,13 +1261,13 @@ export default function CreatorPage() {
                   min="0"
                   value={coursePriceCents}
                   onChange={(e) => setCoursePriceCents(Number(e.target.value))}
-                  className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                  className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
                 Short Summary (Tagline)
               </label>
               <input
@@ -953,12 +1275,12 @@ export default function CreatorPage() {
                 placeholder="Brief summary for catalog cards"
                 value={courseSummary}
                 onChange={(e) => setCourseSummary(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
                 Detailed Course Description *
               </label>
               <textarea
@@ -967,17 +1289,17 @@ export default function CreatorPage() {
                 placeholder="Comprehensive syllabus description, prerequisites, and learning objectives..."
                 value={courseDescription}
                 onChange={(e) => setCourseDescription(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500 font-sans"
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary font-sans"
               />
             </div>
 
             <div className="p-3 rounded-xl bg-surface-elevated/60 border border-surface-border flex items-center justify-between text-xs">
-              <span className="text-slate-300">Publish immediately to Student Course Catalog</span>
+              <span className="text-foreground-secondary">Publish immediately to Student Course Catalog</span>
               <input
                 type="checkbox"
                 checked={isPublishedInitial}
                 onChange={(e) => setIsPublishedInitial(e.target.checked)}
-                className="rounded text-brand-indigo-600 focus:ring-brand-indigo-500"
+                className="rounded text-brand-indigo-600 focus:ring-primary/30"
               />
             </div>
 
@@ -1024,11 +1346,11 @@ export default function CreatorPage() {
           ) : syllabusError ? (
             <ErrorState title="Failed to load syllabus" message={syllabusError} />
           ) : selectedCourse ? (
-            <div className="space-y-6 max-h-[70vh] overflow-y-auto pr-1">
+            <div className="space-y-6 max-h-[70vh] overflow-y-auto pe-1">
               {/* Modules List */}
               <div className="space-y-4">
                 {(selectedCourse.modules || []).length === 0 ? (
-                  <p className="text-xs text-slate-400 py-4 text-center border border-dashed border-surface-border rounded-xl">
+                  <p className="text-xs text-muted-foreground py-4 text-center border border-dashed border-surface-border rounded-xl">
                     No modules created yet. Add your first syllabus module below.
                   </p>
                 ) : (
@@ -1036,10 +1358,10 @@ export default function CreatorPage() {
                     <Card key={mod.id} variant="elevated" className="border-surface-border p-4 space-y-3">
                       <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs text-brand-indigo-400 font-bold">
+                          <span className="font-mono text-xs text-primary font-bold">
                             Module {modIdx + 1}:
                           </span>
-                          <h3 className="text-sm font-bold text-white">{mod.title}</h3>
+                          <h3 className="text-sm font-bold text-foreground">{mod.title}</h3>
                         </div>
                         <div className="flex items-center gap-2">
                           <Button
@@ -1063,9 +1385,9 @@ export default function CreatorPage() {
                       </div>
 
                       {/* Lessons inside Module */}
-                      <div className="space-y-2 pl-2">
+                      <div className="space-y-2 ps-2">
                         {(mod.lessons || []).length === 0 ? (
-                          <p className="text-[11px] text-slate-500 italic py-1">
+                          <p className="text-[11px] text-muted-foreground italic py-1">
                             No lessons in this module. Click &quot;Add Lesson&quot; to author lectures.
                           </p>
                         ) : (
@@ -1074,11 +1396,11 @@ export default function CreatorPage() {
                               key={l.id}
                               className="p-2 rounded-xl bg-surface-subtle/60 border border-surface-border/60 flex items-center justify-between text-xs"
                             >
-                              <div className="flex items-center gap-2 min-w-0 pr-2">
-                                <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                              <div className="flex items-center gap-2 min-w-0 pe-2">
+                                <span className="font-mono text-[10px] text-muted-foreground shrink-0">
                                   {modIdx + 1}.{lIdx + 1}
                                 </span>
-                                <span className="font-medium text-white truncate">{l.title}</span>
+                                <span className="font-medium text-foreground truncate">{l.title}</span>
                                 {l.is_preview && (
                                   <Badge variant="success" className="text-[9px] px-1 py-0 shrink-0">
                                     Preview
@@ -1091,13 +1413,13 @@ export default function CreatorPage() {
                                 )}
                               </div>
                               <div className="flex items-center gap-3 shrink-0">
-                                <span className="font-mono text-[10px] text-slate-400">
+                                <span className="font-mono text-[10px] text-muted-foreground">
                                   {l.duration_minutes}m
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteLesson(l.id)}
-                                  className="text-slate-500 hover:text-rose-400 transition-colors"
+                                  className="text-muted-foreground hover:text-rose-400 transition-colors"
                                   title="Delete Lesson"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1110,15 +1432,15 @@ export default function CreatorPage() {
 
                       {/* Inline Lesson Authoring Form for this Module */}
                       {activeModuleForLesson === mod.id && (
-                        <form onSubmit={handleAddLesson} className="p-3.5 rounded-xl bg-surface-elevated/70 border border-brand-indigo-500/40 space-y-3 mt-3 animate-in fade-in">
+                        <form onSubmit={handleAddLesson} className="p-3.5 rounded-xl bg-surface-elevated/70 border border-primary/40 space-y-3 mt-3 animate-in fade-in">
                           <div className="flex items-center justify-between pb-1 border-b border-surface-border/60">
-                            <span className="text-xs font-bold text-brand-indigo-300">
+                            <span className="text-xs font-bold text-primary">
                               New Lesson in {mod.title}
                             </span>
                             <button
                               type="button"
                               onClick={() => setActiveModuleForLesson(null)}
-                              className="text-xs text-slate-400 hover:text-white"
+                              className="text-xs text-muted-foreground hover:text-foreground"
                             >
                               ✕ Cancel
                             </button>
@@ -1126,7 +1448,7 @@ export default function CreatorPage() {
 
                           <div className="grid grid-cols-3 gap-2">
                             <div className="col-span-2">
-                              <label className="block text-[11px] font-semibold text-slate-300 mb-0.5">
+                              <label className="block text-[11px] font-semibold text-foreground-secondary mb-0.5">
                                 Lesson Title *
                               </label>
                               <input
@@ -1135,11 +1457,11 @@ export default function CreatorPage() {
                                 placeholder="e.g. 1.1 Leader Election Invariants"
                                 value={newLessonTitle}
                                 onChange={(e) => setNewLessonTitle(e.target.value)}
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-300 mb-0.5">
+                              <label className="block text-[11px] font-semibold text-foreground-secondary mb-0.5">
                                 Duration (mins)
                               </label>
                               <input
@@ -1147,14 +1469,14 @@ export default function CreatorPage() {
                                 min="1"
                                 value={newLessonDuration}
                                 onChange={(e) => setNewLessonDuration(Number(e.target.value))}
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                               />
                             </div>
                           </div>
 
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-300 mb-0.5">
+                              <label className="block text-[11px] font-semibold text-foreground-secondary mb-0.5">
                                 Video Stream URL (optional)
                               </label>
                               <input
@@ -1162,11 +1484,11 @@ export default function CreatorPage() {
                                 placeholder="https://cdn.example.com/lecture.mp4"
                                 value={newLessonVideoUrl}
                                 onChange={(e) => setNewLessonVideoUrl(e.target.value)}
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-300 mb-0.5">
+                              <label className="block text-[11px] font-semibold text-foreground-secondary mb-0.5">
                                 Slides / Materials URL (optional)
                               </label>
                               <input
@@ -1174,7 +1496,7 @@ export default function CreatorPage() {
                                 placeholder="https://cdn.example.com/slides.pdf"
                                 value={newLessonResourceUrl}
                                 onChange={(e) => setNewLessonResourceUrl(e.target.value)}
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                               />
                             </div>
                           </div>
@@ -1185,15 +1507,15 @@ export default function CreatorPage() {
                               id={`preview-${mod.id}`}
                               checked={newLessonIsPreview}
                               onChange={(e) => setNewLessonIsPreview(e.target.checked)}
-                              className="rounded text-brand-indigo-600 focus:ring-brand-indigo-500"
+                              className="rounded text-brand-indigo-600 focus:ring-primary/30"
                             />
-                            <label htmlFor={`preview-${mod.id}`} className="text-xs text-slate-300 cursor-pointer">
+                            <label htmlFor={`preview-${mod.id}`} className="text-xs text-foreground-secondary cursor-pointer">
                               Free Preview Lecture (Accessible without enrollment)
                             </label>
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-300 mb-0.5">
+                            <label className="block text-[11px] font-semibold text-foreground-secondary mb-0.5">
                               Concept Notes &amp; Mathematical Invariants (Markdown) *
                             </label>
                             <textarea
@@ -1202,20 +1524,20 @@ export default function CreatorPage() {
                               placeholder="Include theorem statements, formal invariants, proof outlines..."
                               value={newLessonContent}
                               onChange={(e) => setNewLessonContent(e.target.value)}
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500 font-mono"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary font-mono"
                             />
                           </div>
 
                           {/* Code Lab Option */}
                           <div className="p-2.5 rounded-lg bg-surface-base border border-surface-border space-y-2">
                             <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold text-brand-cyan-400 flex items-center gap-1">
+                              <span className="text-[11px] font-bold text-cyan-600 dark:text-cyan-400 flex items-center gap-1">
                                 <Code2 className="w-3.5 h-3.5" /> Verifiable Code Lab (Optional)
                               </span>
                               <select
                                 value={newLessonCodeLang}
                                 onChange={(e) => setNewLessonCodeLang(e.target.value)}
-                                className="px-2 py-0.5 rounded bg-surface-subtle border border-surface-border text-[10px] text-white"
+                                className="px-2 py-0.5 rounded bg-surface-subtle border border-surface-border text-[10px] text-foreground"
                               >
                                 <option value="rust">Rust</option>
                                 <option value="python">Python</option>
@@ -1227,14 +1549,14 @@ export default function CreatorPage() {
                               placeholder="Starter code template for assignment verification..."
                               value={newLessonCodeStarter}
                               onChange={(e) => setNewLessonCodeStarter(e.target.value)}
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-[11px] text-white focus:outline-none font-mono"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-[11px] text-foreground focus:outline-none font-mono"
                             />
                             <textarea
                               rows={2}
                               placeholder="Formal test assertions or verification invariants (optional)..."
                               value={newLessonCodeAssertions}
                               onChange={(e) => setNewLessonCodeAssertions(e.target.value)}
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-[11px] text-white focus:outline-none font-mono"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-[11px] text-foreground focus:outline-none font-mono"
                             />
                           </div>
 
@@ -1273,7 +1595,7 @@ export default function CreatorPage() {
                   placeholder="New Module Title (e.g. Module 3: Byzantine Fault Tolerance)"
                   value={newModuleTitle}
                   onChange={(e) => setNewModuleTitle(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-white focus:outline-none focus:border-brand-indigo-500"
+                  className="flex-1 px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
                 />
                 <Button
                   type="submit"
@@ -1299,13 +1621,13 @@ export default function CreatorPage() {
         >
           <form onSubmit={handleSaveChannel} className="space-y-4 pt-2">
             {channelError && (
-              <div className="p-3 bg-red-950/40 border border-red-500/30 text-red-300 text-xs rounded-lg">
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-500/30 dark:text-rose-300 text-xs rounded-lg">
                 {channelError}
               </div>
             )}
 
             <div>
-              <label htmlFor="ch-name" className="block text-xs font-medium text-slate-300 mb-1">
+              <label htmlFor="ch-name" className="block text-xs font-medium text-foreground-secondary mb-1">
                 Channel Name *
               </label>
               <input
@@ -1317,13 +1639,13 @@ export default function CreatorPage() {
                 placeholder="e.g. Frontier Robotics Academy"
                 value={channelName}
                 onChange={(e) => setChannelName(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500"
+                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-foreground focus:outline-none focus:border-brand-cyan-500"
               />
             </div>
 
             {!myChannel && (
               <div>
-                <label htmlFor="ch-slug" className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="ch-slug" className="block text-xs font-medium text-foreground-secondary mb-1">
                   Unique Slug (Optional)
                 </label>
                 <input
@@ -1332,13 +1654,13 @@ export default function CreatorPage() {
                   placeholder="frontier-robotics-academy"
                   value={channelSlug}
                   onChange={(e) => setChannelSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                  className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500"
+                  className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-foreground focus:outline-none focus:border-brand-cyan-500"
                 />
               </div>
             )}
 
             <div>
-              <label htmlFor="ch-desc" className="block text-xs font-medium text-slate-300 mb-1">
+              <label htmlFor="ch-desc" className="block text-xs font-medium text-foreground-secondary mb-1">
                 Channel Description
               </label>
               <textarea
@@ -1348,14 +1670,14 @@ export default function CreatorPage() {
                 placeholder="Core topics, curriculum orientation, and academic scope..."
                 value={channelDesc}
                 onChange={(e) => setChannelDesc(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500 resize-none"
+                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-foreground focus:outline-none focus:border-brand-cyan-500 resize-none"
               />
             </div>
 
             {myChannel && (
               <div className="p-3 bg-surface-subtle border border-surface-border rounded-xl flex items-center justify-between text-xs">
-                <span className="text-slate-400">Total Subscribers</span>
-                <span className="font-mono font-bold text-white">{myChannel.subscriber_count}</span>
+                <span className="text-muted-foreground">Total Subscribers</span>
+                <span className="font-mono font-bold text-foreground">{myChannel.subscriber_count}</span>
               </div>
             )}
 
@@ -1379,7 +1701,216 @@ export default function CreatorPage() {
             </div>
           </form>
         </Dialog>
+
+        {/* Edit Course Metadata Dialog */}
+        <Dialog
+          isOpen={!!editingCourse}
+          onClose={() => setEditingCourse(null)}
+          title={editingCourse ? `Edit Course: ${editingCourse.title}` : 'Edit Course'}
+          description="Update track title, difficulty, pricing tier, or syllabus description."
+          maxWidth="lg"
+        >
+          <form onSubmit={handleUpdateCourse} className="space-y-4 pt-1">
+            <div>
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                Course Title *
+              </label>
+              <input
+                type="text"
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                  Difficulty Level
+                </label>
+                <select
+                  value={editLevel}
+                  onChange={(e) => setEditLevel(e.target.value as CourseLevel)}
+                  className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+                >
+                  <option value="BEGINNER">Beginner</option>
+                  <option value="INTERMEDIATE">Intermediate</option>
+                  <option value="ADVANCED">Advanced</option>
+                  <option value="ALL_LEVELS">All Levels</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                  Pricing Tier
+                </label>
+                <select
+                  value={editTier}
+                  onChange={(e) => setEditTier(e.target.value as ContentTier)}
+                  className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+                >
+                  <option value="FREE">Free Track</option>
+                  <option value="PREMIUM" disabled={!canPublishPaidCourses && editTier !== 'PREMIUM'}>
+                    {canPublishPaidCourses || editTier === 'PREMIUM'
+                      ? 'Premium Track'
+                      : 'Premium Track (Requires Verified Adult Creator)'}
+                  </option>
+                </select>
+                {!canPublishPaidCourses && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+                    Paid monetization is locked until adult assurance and creator verification are approved.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {editTier === 'PREMIUM' && (
+              <div>
+                <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                  Price in Cents
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editPriceCents}
+                  onChange={(e) => setEditPriceCents(Number(e.target.value))}
+                  className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                Short Summary
+              </label>
+              <input
+                type="text"
+                value={editSummary}
+                onChange={(e) => setEditSummary(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                Description *
+              </label>
+              <textarea
+                required
+                rows={4}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-surface-border">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setEditingCourse(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" isLoading={isUpdatingCourse}>
+                Save Course Changes
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+
+        {/* Modal: Apply for Non-PII Academic Creator Verification */}
+        <Dialog
+          isOpen={isApplyModalOpen}
+          onClose={() => setIsApplyModalOpen(false)}
+          title="Apply for Academic Creator Verification"
+          description="Submit your public academic affiliation for review. No government IDs or banking credentials are collected here."
+          maxWidth="md"
+        >
+          <form onSubmit={handleApplyForVerification} className="space-y-4 pt-1">
+            {applyError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-500/30 dark:text-rose-200 text-xs">
+                {applyError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                Requested Creator Role
+              </label>
+              <select
+                value={applyRequestedRole}
+                onChange={(e) => setApplyRequestedRole(e.target.value as 'CREATOR' | 'EDUCATOR' | 'RESEARCHER')}
+                className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+              >
+                <option value="CREATOR">Creator</option>
+                <option value="EDUCATOR">Educator</option>
+                <option value="RESEARCHER">Researcher</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                Academic or Institutional Affiliation (Optional)
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                placeholder="e.g. Department of Computer Science"
+                value={applyAffiliation}
+                onChange={(e) => setApplyAffiliation(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground-secondary mb-1">
+                Public Portfolio or Publication URL (Optional)
+              </label>
+              <input
+                type="url"
+                maxLength={300}
+                placeholder="https://example.edu/faculty/profile"
+                value={applyPortfolioUrl}
+                onChange={(e) => setApplyPortfolioUrl(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl bg-surface-subtle border border-surface-border text-xs text-foreground focus:outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-surface-border/60">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setIsApplyModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" isLoading={isSubmittingApply}>
+                Submit Verification Request
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+
+        <ConfirmDialog
+          isOpen={!!pendingDelete}
+          onClose={() => setPendingDelete(null)}
+          onConfirm={handleConfirmDelete}
+          title={pendingDelete?.title || 'Confirm Delete'}
+          description={pendingDelete?.description || 'This action cannot be undone.'}
+          confirmLabel="Delete"
+          variant="danger"
+          isLoading={isDeleting}
+        />
       </div>
     </AppShell>
+  );
+}
+
+export default function CreatorPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell>
+          <div className="max-w-7xl mx-auto p-6">
+            <Skeleton className="h-48 w-full rounded-2xl" />
+          </div>
+        </AppShell>
+      }
+    >
+      <CreatorStudioContent />
+    </Suspense>
   );
 }

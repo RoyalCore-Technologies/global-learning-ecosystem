@@ -7,14 +7,19 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { CodeBlock } from '@/components/ui/code-block';
+import { Drawer } from '@/components/ui/drawer';
 import { apiClient, streamAiClient, ApiError } from '@/lib/api-client';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import {
+  getSupabaseBrowserClient,
+  isSupabaseBrowserConfigured,
+} from '@/lib/supabase/client';
 import { isDemoModeActive } from '@/lib/demo/demo-service';
 import {
   AI_SUPPORTED_LANGUAGES,
   AI_AGE_GROUPS,
   getAiLocaleConfig,
 } from '@/lib/i18n/ai-locales';
+import { useI18n } from '@/lib/i18n/context';
 import type {
   AiScaffoldingMode,
   LearnerLevel,
@@ -48,12 +53,13 @@ import {
 } from 'lucide-react';
 
 export default function AiAssistantPage() {
+  const { t, language, formatDate } = useI18n();
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [selectedMode, setSelectedMode] = useState<AiScaffoldingMode>('PROOF');
   const [learnerLevel, setLearnerLevel] = useState<LearnerLevel>('INTERMEDIATE');
   const [ageGroup, setAgeGroup] = useState<LearningAgeGroup>('ADULT');
-  const [preferredLanguage, setPreferredLanguage] = useState<string>('en');
+  const [preferredLanguage, setPreferredLanguage] = useState<string>(language || 'en');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'chat' | 'assessment' | 'adaptive'>('chat');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
@@ -62,6 +68,7 @@ export default function AiAssistantPage() {
   // Persisted Session History
   const [sessions, setSessions] = useState<AiLearningSessionSummary[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
+  const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
 
   // Assessment State
   const [assessmentTopic, setAssessmentTopic] = useState('Raft Leader Completeness & Invariants');
@@ -107,6 +114,11 @@ All model interactions occur securely on the server with prompt-injection defens
     try {
       if (isDemoModeActive()) {
         setIsAuthenticated(true);
+        return;
+      }
+
+      if (!isSupabaseBrowserConfigured()) {
+        setIsAuthenticated(false);
         return;
       }
 
@@ -448,35 +460,81 @@ All model interactions occur securely on the server with prompt-injection defens
     }
   };
 
+  const renderSessionsList = (closeDrawerAfter = false) => (
+    <div className="flex-1 overflow-y-auto space-y-1.5 pe-1">
+      {isLoadingSessions ? (
+        <p className="text-[11px] text-muted-foreground p-2">Loading sessions...</p>
+      ) : sessions.length === 0 ? (
+        <p className="text-[11px] text-muted-foreground p-2">
+          Your persisted AI companion sessions will appear here.
+        </p>
+      ) : (
+        sessions.map((s) => (
+          <div
+            key={s.id}
+            className={`group rounded-lg border text-xs flex items-center gap-1 transition-colors ${
+              sessionId === s.id
+                ? 'bg-violet-50 border-violet-300 text-violet-950 dark:bg-violet-600/20 dark:border-violet-500/50 dark:text-white'
+                : 'bg-surface-subtle border-surface-border/70 text-foreground-secondary hover:bg-surface-elevated'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                handleLoadSession(s.id);
+                if (closeDrawerAfter) setSessionsDrawerOpen(false);
+              }}
+              className="min-w-0 flex-1 p-2 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+            >
+              <p className="truncate font-medium text-[11px] text-foreground">{s.title}</p>
+              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-mono">
+                <span>{s.mode}</span>
+                {s.language && <span>• {s.language.toUpperCase()}</span>}
+              </div>
+            </button>
+            <button
+              type="button"
+              aria-label={`Delete session ${s.title}`}
+              onClick={() => handleDeleteSession(s.id)}
+              className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 p-2 transition-opacity"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))
+      )}
+    </div>
+  );
+
   return (
     <AppShell>
       <div
         dir={localeOption.dir}
-        className="max-w-5xl mx-auto h-[calc(100vh-8rem)] flex flex-col space-y-4 pb-4"
+        className="max-w-5xl mx-auto min-h-[calc(100vh-11rem)] lg:h-[calc(100vh-8rem)] flex flex-col space-y-4 pb-4"
       >
         {/* Header & Primary Tabs */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-surface-border/60">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-surface-border">
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-brand-violet-400" /> AI Knowledge Core &amp; Cognitive Scaffold
+            <h1 className="text-xl font-bold text-foreground tracking-tight flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-violet-600 dark:text-violet-400" /> {t('aiAssistant.title')}
             </h1>
-            <p className="text-xs text-slate-400">
-              Server-side streaming AI, prompt-injection safeguards, SM-2 mastery, and multilingual readiness.
+            <p className="text-xs text-muted-foreground">
+              {t('aiAssistant.subtitle')}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Language Selector */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-elevated border border-surface-border text-xs">
-              <Globe className="w-3.5 h-3.5 text-brand-cyan-400" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-card border border-surface-border text-xs">
+              <Globe className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
               <select
                 aria-label="Preferred AI response language"
                 value={preferredLanguage}
                 onChange={(e) => setPreferredLanguage(e.target.value)}
-                className="bg-transparent text-slate-200 text-xs focus:outline-none cursor-pointer"
+                className="bg-transparent text-foreground text-xs focus:outline-none cursor-pointer"
               >
                 {AI_SUPPORTED_LANGUAGES.map((lang) => (
-                  <option key={lang.code} value={lang.code} className="bg-slate-900 text-slate-100">
+                  <option key={lang.code} value={lang.code} className="bg-surface-card text-foreground">
                     {lang.nativeLabel}
                   </option>
                 ))}
@@ -484,16 +542,16 @@ All model interactions occur securely on the server with prompt-injection defens
             </div>
 
             {/* Age Group Selector */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-elevated border border-surface-border text-xs">
-              <Shield className="w-3.5 h-3.5 text-emerald-400" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-card border border-surface-border text-xs">
+              <Shield className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               <select
                 aria-label="Learner age group safety calibration"
                 value={ageGroup}
                 onChange={(e) => setAgeGroup(e.target.value as LearningAgeGroup)}
-                className="bg-transparent text-slate-200 text-xs focus:outline-none cursor-pointer"
+                className="bg-transparent text-foreground text-xs focus:outline-none cursor-pointer"
               >
                 {AI_AGE_GROUPS.map((g) => (
-                  <option key={g.id} value={g.id} className="bg-slate-900 text-slate-100">
+                  <option key={g.id} value={g.id} className="bg-surface-card text-foreground">
                     {g.label}
                   </option>
                 ))}
@@ -501,33 +559,36 @@ All model interactions occur securely on the server with prompt-injection defens
             </div>
 
             {/* Workspace Tabs */}
-            <div className="flex items-center gap-1 p-1 bg-surface-elevated/70 rounded-xl border border-surface-border text-xs">
+            <div className="flex items-center gap-1 p-1 bg-surface-subtle rounded-xl border border-surface-border text-xs">
               <button
+                type="button"
                 onClick={() => setActiveTab('chat')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                   activeTab === 'chat'
-                    ? 'bg-brand-violet-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-violet-600 text-white shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Companion
               </button>
               <button
+                type="button"
                 onClick={() => setActiveTab('assessment')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                   activeTab === 'assessment'
-                    ? 'bg-brand-violet-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-violet-600 text-white shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Knowledge Checks
               </button>
               <button
+                type="button"
                 onClick={() => setActiveTab('adaptive')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                   activeTab === 'adaptive'
-                    ? 'bg-brand-violet-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-violet-600 text-white shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Mastery &amp; SM-2
@@ -538,9 +599,9 @@ All model interactions occur securely on the server with prompt-injection defens
 
         {/* Unauthenticated Honest Banner */}
         {isAuthenticated === false && (
-          <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/40 text-xs text-amber-200 flex items-center justify-between gap-3">
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 dark:bg-amber-950/30 dark:border-amber-500/40 dark:text-amber-200 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>
                 Sign in to persist AI learning sessions, verify knowledge checks, and build your SM-2 mastery schedule.
               </span>
@@ -555,11 +616,11 @@ All model interactions occur securely on the server with prompt-injection defens
 
         {activeTab === 'chat' && (
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-4 gap-4">
-            {/* Session History Sidebar */}
+            {/* Session History Sidebar (Desktop) */}
             <Card variant="elevated" className="hidden lg:flex flex-col p-3 space-y-3 overflow-hidden">
-              <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
-                <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <History className="w-3.5 h-3.5 text-brand-violet-400" /> Sessions
+              <div className="flex items-center justify-between pb-2 border-b border-surface-border">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" /> Sessions
                 </span>
                 <Button
                   size="sm"
@@ -567,57 +628,52 @@ All model interactions occur securely on the server with prompt-injection defens
                   onClick={handleNewSession}
                   className="h-7 px-2 text-[11px]"
                 >
-                  <Plus className="w-3 h-3 mr-1" /> New
+                  <Plus className="w-3 h-3 me-1" /> New
                 </Button>
               </div>
-
-              <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
-                {isLoadingSessions ? (
-                  <p className="text-[11px] text-slate-500 p-2">Loading sessions...</p>
-                ) : sessions.length === 0 ? (
-                  <p className="text-[11px] text-slate-500 p-2">
-                    Your persisted AI companion sessions will appear here.
-                  </p>
-                ) : (
-                  sessions.map((s) => (
-                    <div
-                      key={s.id}
-                      className={`group p-2 rounded-lg border text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                        sessionId === s.id
-                          ? 'bg-brand-violet-600/20 border-brand-violet-500/50 text-white'
-                          : 'bg-surface-subtle/60 border-surface-border/50 text-slate-300 hover:bg-surface-elevated'
-                      }`}
-                      onClick={() => handleLoadSession(s.id)}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-[11px]">{s.title}</p>
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono">
-                          <span>{s.mode}</span>
-                          {s.language && <span>• {s.language.toUpperCase()}</span>}
-                        </div>
-                      </div>
-                      <button
-                        aria-label="Delete session"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteSession(s.id);
-                        }}
-                        className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 p-1 transition-opacity"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
+              {renderSessionsList(false)}
             </Card>
+
+            {/* Mobile Sessions Drawer */}
+            <Drawer
+              isOpen={sessionsDrawerOpen}
+              onClose={() => setSessionsDrawerOpen(false)}
+              title="AI Learning Sessions"
+              description="Resume or manage your saved cognitive scaffold threads."
+              side="start"
+            >
+              <div className="flex flex-col h-full space-y-3">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    handleNewSession();
+                    setSessionsDrawerOpen(false);
+                  }}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                >
+                  New Session
+                </Button>
+                {renderSessionsList(true)}
+              </div>
+            </Drawer>
 
             {/* Main Chat Column */}
             <div className="lg:col-span-3 flex flex-col min-h-0 space-y-3">
               {/* Scaffolding Mode & Level Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
                 <div className="flex items-center gap-1 flex-wrap">
-                  <span className="text-slate-400 font-medium mr-1">Mode:</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setSessionsDrawerOpen(true)}
+                    className="lg:hidden h-7 px-2.5 text-[11px] me-1"
+                    leftIcon={<History className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />}
+                  >
+                    Sessions ({sessions.length})
+                  </Button>
+                  <span className="text-muted-foreground font-medium me-1">Mode:</span>
                   {[
                     { id: 'PROOF', label: 'Proof Derivation' },
                     { id: 'SOCRATIC', label: 'Socratic Check' },
@@ -625,12 +681,13 @@ All model interactions occur securely on the server with prompt-injection defens
                     { id: 'CODE_ANALYSIS', label: 'System Code' },
                   ].map((m) => (
                     <button
+                      type="button"
                       key={m.id}
                       onClick={() => setSelectedMode(m.id as AiScaffoldingMode)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                         selectedMode === m.id
-                          ? 'bg-surface-elevated text-white border border-brand-violet-500/50'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'bg-violet-50 text-violet-800 border border-violet-300 dark:bg-surface-elevated dark:text-white dark:border-violet-500/50'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       {m.label}
@@ -639,15 +696,16 @@ All model interactions occur securely on the server with prompt-injection defens
                 </div>
 
                 <div className="flex items-center gap-1">
-                  <span className="text-slate-400 font-medium mr-1">Level:</span>
+                  <span className="text-muted-foreground font-medium me-1">Level:</span>
                   {(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((lvl) => (
                     <button
+                      type="button"
                       key={lvl}
                       onClick={() => setLearnerLevel(lvl)}
                       className={`px-2 py-0.5 rounded text-[10px] font-mono ${
                         learnerLevel === lvl
-                          ? 'bg-slate-200 text-slate-900 font-bold'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'bg-foreground text-background font-bold'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       {lvl}
@@ -657,7 +715,7 @@ All model interactions occur securely on the server with prompt-injection defens
               </div>
 
               {/* Chat History */}
-              <div className="flex-1 overflow-y-auto space-y-4 pr-1 scroll-smooth">
+              <div className="flex-1 overflow-y-auto space-y-4 pe-1 scroll-smooth">
                 {messages.map((msg) => (
                   <div
                     key={msg.id}
@@ -666,14 +724,14 @@ All model interactions occur securely on the server with prompt-injection defens
                     <div
                       className={`max-w-3xl rounded-2xl p-4 sm:p-5 text-xs sm:text-sm leading-relaxed ${
                         msg.sender === 'user'
-                          ? 'bg-brand-indigo-600 text-white rounded-br-none shadow-md'
-                          : 'bg-surface-card/90 border border-surface-border text-slate-200 rounded-bl-none shadow-lg'
+                          ? 'bg-primary text-primary-foreground rounded-br-none shadow-md'
+                          : 'bg-surface-card border border-surface-border text-foreground rounded-bl-none shadow-sm'
                       }`}
                     >
                       {msg.sender === 'ai' && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-surface-border/60">
-                          <div className="flex items-center gap-2 text-brand-violet-300 font-bold text-xs">
-                            <Sparkles className="w-4 h-4 text-brand-violet-400" />
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-surface-border/80">
+                          <div className="flex items-center gap-2 text-violet-700 dark:text-violet-300 font-bold text-xs">
+                            <Sparkles className="w-4 h-4 text-violet-600 dark:text-violet-400" />
                             <span>Learnova Cognitive Scaffold</span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -704,17 +762,17 @@ All model interactions occur securely on the server with prompt-injection defens
                       )}
 
                       {msg.citations && msg.citations.length > 0 && (
-                        <div className="mt-4 pt-3 border-t border-surface-border/60 space-y-1.5">
-                          <span className="text-[10px] font-semibold tracking-wider uppercase text-slate-400 flex items-center gap-1">
-                            <ShieldCheck className="w-3 h-3 text-emerald-400" /> Academic References
+                        <div className="mt-4 pt-3 border-t border-surface-border/80 space-y-1.5">
+                          <span className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> Academic References
                           </span>
                           <ul className="space-y-1">
                             {msg.citations.map((cite, idx) => (
                               <li
                                 key={idx}
-                                className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5"
+                                className="text-[11px] font-mono text-muted-foreground flex items-center gap-1.5"
                               >
-                                <span className="text-brand-indigo-400 font-bold">[{idx + 1}]</span>
+                                <span className="text-primary font-bold">[{idx + 1}]</span>
                                 <span>{cite}</span>
                               </li>
                             ))}
@@ -723,16 +781,17 @@ All model interactions occur securely on the server with prompt-injection defens
                       )}
 
                       {msg.follow_up_questions && msg.follow_up_questions.length > 0 && (
-                        <div className="mt-4 pt-3 border-t border-surface-border/60 space-y-2">
-                          <span className="text-[10px] font-semibold tracking-wider uppercase text-brand-violet-300 flex items-center gap-1">
+                        <div className="mt-4 pt-3 border-t border-surface-border/80 space-y-2">
+                          <span className="text-[10px] font-semibold tracking-wider uppercase text-violet-700 dark:text-violet-300 flex items-center gap-1">
                             <HelpCircle className="w-3 h-3" /> Guided Follow-Up Inquiries
                           </span>
                           <div className="flex flex-wrap gap-2">
                             {msg.follow_up_questions.map((q, idx) => (
                               <button
+                                type="button"
                                 key={idx}
                                 onClick={() => handleSend(q)}
-                                className="text-[11px] text-left px-2.5 py-1 rounded-lg bg-surface-elevated/80 border border-surface-border text-slate-300 hover:text-white hover:border-brand-violet-400 transition-colors"
+                                className="text-[11px] text-start px-2.5 py-1 rounded-lg bg-surface-subtle border border-surface-border text-foreground-secondary hover:text-foreground hover:border-violet-400 transition-colors"
                               >
                                 {q} &rarr;
                               </button>
@@ -741,45 +800,46 @@ All model interactions occur securely on the server with prompt-injection defens
                         </div>
                       )}
                     </div>
-                    <span className="text-[10px] text-slate-500 mt-1 px-1 font-mono">
+                    <span className="text-[10px] text-muted-foreground mt-1 px-1 font-mono">
                       {msg.timestamp}
                     </span>
                   </div>
                 ))}
 
                 {chatError && (
-                  <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/40 text-xs text-rose-300 flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 dark:bg-rose-950/30 dark:border-rose-500/40 dark:text-rose-300 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                     <span>{chatError}</span>
                   </div>
                 )}
 
                 {messages.length === 1 && (
                   <div className="space-y-2 pt-2">
-                    <p className="text-xs font-semibold text-slate-400 px-1">
+                    <p className="text-xs font-semibold text-muted-foreground px-1">
                       Suggested Academic Proofs &amp; Deep Inquiries:
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {starterPrompts.map((p, idx) => (
-                        <div
+                        <button
+                          type="button"
                           key={idx}
                           onClick={() => {
                             setSelectedMode(p.mode);
                             handleSend(p.prompt);
                           }}
-                          className="p-3.5 rounded-xl border border-surface-border/80 bg-surface-elevated/40 hover:bg-surface-elevated hover:border-brand-violet-500/50 cursor-pointer transition-all space-y-1 group"
+                          className="text-start p-3.5 rounded-xl border border-surface-border bg-surface-card hover:bg-surface-subtle hover:border-violet-400 transition-all space-y-1 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-white group-hover:text-brand-violet-300 transition-colors flex items-center gap-1.5">
-                              <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+                            <span className="text-xs font-semibold text-foreground group-hover:text-violet-700 dark:group-hover:text-violet-300 transition-colors flex items-center gap-1.5">
+                              <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
                               {p.title}
                             </span>
-                            <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-white transition-colors" />
+                            <ArrowRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground transition-colors rtl:rotate-180" />
                           </div>
-                          <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
+                          <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
                             {p.prompt}
                           </p>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -800,7 +860,7 @@ All model interactions occur securely on the server with prompt-injection defens
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   disabled={isGenerating}
-                  className="flex-1 h-12 px-4 rounded-xl bg-surface-card border border-surface-border text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-violet-500 focus:ring-1 focus:ring-brand-violet-500 transition-all shadow-inner"
+                  className="flex-1 h-12 px-4 rounded-xl bg-surface-card border border-surface-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                 />
                 {isGenerating ? (
                   <Button
@@ -829,14 +889,14 @@ All model interactions occur securely on the server with prompt-injection defens
         )}
 
         {activeTab === 'assessment' && (
-          <div className="flex-1 overflow-y-auto space-y-6 pr-1">
+          <div className="flex-1 overflow-y-auto space-y-6 pe-1">
             <Card variant="elevated" className="p-5 space-y-4">
               <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <GraduationCap className="w-5 h-5 text-brand-indigo-400" />
+                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <GraduationCap className="w-5 h-5 text-primary" />
                   Targeted Concept Mastery Check
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   Evaluate your retention of algorithm proofs and system invariants with persisted database grading and SM-2 mastery updates.
                 </p>
               </div>
@@ -847,7 +907,7 @@ All model interactions occur securely on the server with prompt-injection defens
                   value={assessmentTopic}
                   onChange={(e) => setAssessmentTopic(e.target.value)}
                   placeholder="Enter concept topic (e.g., Raft Leader Completeness, Vector Clocks)"
-                  className="flex-1 h-10 px-3 rounded-lg bg-surface-elevated border border-surface-border text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-violet-500"
+                  className="flex-1 h-10 px-3 rounded-lg bg-surface-subtle border border-surface-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
                 <Button
                   onClick={handleGenerateAssessment}
@@ -860,8 +920,8 @@ All model interactions occur securely on the server with prompt-injection defens
               </div>
 
               {assessmentError && (
-                <div className="p-3 rounded-lg bg-rose-950/30 border border-rose-500/40 text-xs text-rose-300 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 dark:bg-rose-950/30 dark:border-rose-500/40 dark:text-rose-300 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                   <span>{assessmentError}</span>
                 </div>
               )}
@@ -870,7 +930,7 @@ All model interactions occur securely on the server with prompt-injection defens
             {currentAssessment && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-sm font-bold text-white uppercase tracking-wider">
+                  <h4 className="text-sm font-bold text-foreground uppercase tracking-wider">
                     Questions for: {currentAssessment.topic}
                   </h4>
                   <div className="flex items-center gap-2">
@@ -884,7 +944,7 @@ All model interactions occur securely on the server with prompt-injection defens
                 {currentAssessment.questions.map((q, qIdx) => (
                   <Card key={q.id} variant="default" className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-semibold text-white">
+                      <p className="text-sm font-semibold text-foreground">
                         {qIdx + 1}. {q.prompt}
                       </p>
                       <Badge variant="secondary" className="text-[10px] font-mono shrink-0">
@@ -898,8 +958,8 @@ All model interactions occur securely on the server with prompt-injection defens
                           key={optIdx}
                           className={`flex items-center gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
                             selectedAnswers[q.id] === optIdx
-                              ? 'bg-brand-indigo-950/60 border-brand-indigo-500 text-white'
-                              : 'bg-surface-elevated/40 border-surface-border text-slate-300 hover:bg-surface-elevated'
+                              ? 'bg-blue-50 border-blue-400 text-blue-950 dark:bg-indigo-950/60 dark:border-indigo-500 dark:text-white'
+                              : 'bg-surface-subtle border-surface-border text-foreground-secondary hover:bg-surface-elevated'
                           }`}
                         >
                           <input
@@ -909,7 +969,7 @@ All model interactions occur securely on the server with prompt-injection defens
                             onChange={() =>
                               setSelectedAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
                             }
-                            className="text-brand-indigo-500 focus:ring-brand-indigo-400"
+                            className="text-primary focus:ring-primary"
                           />
                           <span>{opt}</span>
                         </label>
@@ -917,13 +977,13 @@ All model interactions occur securely on the server with prompt-injection defens
                     </div>
 
                     {assessmentResult && (
-                      <div className="pt-2 border-t border-surface-border/50 text-xs">
+                      <div className="pt-2 border-t border-surface-border/60 text-xs">
                         {selectedAnswers[q.id] === q.correct_option_index ? (
-                          <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                          <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold">
                             <CheckCircle2 className="w-4 h-4" /> Correct: {q.explanation}
                           </div>
                         ) : (
-                          <div className="flex items-center gap-1.5 text-rose-400">
+                          <div className="flex items-center gap-1.5 text-rose-700 dark:text-rose-400">
                             <AlertCircle className="w-4 h-4" /> Invariant: {q.explanation}
                           </div>
                         )}
@@ -946,11 +1006,11 @@ All model interactions occur securely on the server with prompt-injection defens
                     </Button>
                   </div>
                 ) : (
-                  <Card variant="elevated" className="p-5 border-brand-violet-500/40 bg-brand-violet-950/20 space-y-3">
+                  <Card variant="elevated" className="p-5 border-violet-300 bg-violet-50/70 dark:border-violet-500/40 dark:bg-violet-950/20 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                        <span className="font-bold text-white text-base">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                        <span className="font-bold text-foreground text-base">
                           Mastery Score: {assessmentResult.score} / {assessmentResult.total_questions} ({assessmentResult.percentage}%)
                         </span>
                       </div>
@@ -958,7 +1018,7 @@ All model interactions occur securely on the server with prompt-injection defens
                         {assessmentResult.passed ? 'PASSED' : 'NEEDS REVIEW'}
                       </Badge>
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">
+                    <p className="text-xs text-foreground-secondary leading-relaxed">
                       {assessmentResult.next_recommended_step}
                     </p>
                   </Card>
@@ -969,19 +1029,19 @@ All model interactions occur securely on the server with prompt-injection defens
             {/* Past Assessment History */}
             {assessmentHistory.length > 0 && (
               <Card variant="default" className="p-4 space-y-3">
-                <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                <h4 className="text-xs font-bold text-foreground-secondary uppercase tracking-wider">
                   Recent Persisted Knowledge Checks
                 </h4>
                 <div className="space-y-2">
                   {assessmentHistory.slice(0, 5).map((item) => (
                     <div
                       key={item.id}
-                      className="p-3 rounded-lg bg-surface-subtle border border-surface-border/60 flex items-center justify-between gap-3 text-xs"
+                      className="p-3 rounded-lg bg-surface-subtle border border-surface-border flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="font-semibold text-white truncate">{item.topic}</p>
-                        <p className="text-[10px] font-mono text-slate-400">
-                          {item.level} • {item.total_questions} questions • {new Date(item.created_at).toLocaleDateString()}
+                        <p className="font-semibold text-foreground truncate">{item.topic}</p>
+                        <p className="text-[10px] font-mono text-muted-foreground">
+                          {item.level} • {item.total_questions} questions • {formatDate(item.created_at)}
                         </p>
                       </div>
                       {item.completed_at ? (
@@ -1000,15 +1060,15 @@ All model interactions occur securely on the server with prompt-injection defens
         )}
 
         {activeTab === 'adaptive' && (
-          <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+          <div className="flex-1 overflow-y-auto space-y-4 pe-1">
             <Card variant="elevated" className="p-5 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-surface-border/60">
+              <div className="flex items-center justify-between pb-3 border-b border-surface-border">
                 <div>
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    <Target className="w-5 h-5 text-brand-cyan-400" />
+                  <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                    <Target className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
                     Adaptive Mastery &amp; SM-2 Spaced Repetition
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Real persistence grounded exclusively in your completed assessment evidence.
                   </p>
                 </div>
@@ -1018,65 +1078,65 @@ All model interactions occur securely on the server with prompt-injection defens
                   onClick={fetchAdaptive}
                   isLoading={isLoadingAdaptive}
                 >
-                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
+                  <RefreshCw className="w-3.5 h-3.5 me-1.5" /> Refresh
                 </Button>
               </div>
 
               {adaptiveError ? (
-                <div className="p-3 rounded-lg bg-rose-950/30 border border-rose-500/40 text-xs text-rose-300 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 dark:bg-rose-950/30 dark:border-rose-500/40 dark:text-rose-300 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                   <span>{adaptiveError}</span>
                 </div>
               ) : isLoadingAdaptive && !adaptiveData ? (
-                <p className="text-xs text-slate-400 py-6 text-center">
+                <p className="text-xs text-muted-foreground py-6 text-center">
                   Loading personalized concept mastery records...
                 </p>
               ) : adaptiveData ? (
                 <div className="space-y-5">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-3 rounded-xl bg-surface-subtle border border-surface-border">
-                      <span className="text-[10px] font-mono text-slate-400">OVERALL RETENTION</span>
-                      <div className="text-2xl font-bold text-white mt-1">
+                      <span className="text-[10px] font-mono text-muted-foreground">OVERALL RETENTION</span>
+                      <div className="text-2xl font-bold text-foreground mt-1">
                         {adaptiveData.overall_mastery_percentage}%
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-surface-subtle border border-surface-border">
-                      <span className="text-[10px] font-mono text-slate-400">CONCEPTS TRACKED</span>
-                      <div className="text-2xl font-bold text-brand-cyan-400 mt-1">
+                      <span className="text-[10px] font-mono text-muted-foreground">CONCEPTS TRACKED</span>
+                      <div className="text-2xl font-bold text-cyan-700 dark:text-cyan-400 mt-1">
                         {adaptiveData.total_concepts_tracked}
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-surface-subtle border border-surface-border">
-                      <span className="text-[10px] font-mono text-slate-400">REVIEWS DUE (SM-2)</span>
-                      <div className="text-2xl font-bold text-amber-400 mt-1">
+                      <span className="text-[10px] font-mono text-muted-foreground">REVIEWS DUE (SM-2)</span>
+                      <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
                         {adaptiveData.due_reviews.length}
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-surface-subtle border border-surface-border">
-                      <span className="text-[10px] font-mono text-slate-400">KNOWLEDGE GAPS</span>
-                      <div className="text-2xl font-bold text-rose-400 mt-1">
+                      <span className="text-[10px] font-mono text-muted-foreground">KNOWLEDGE GAPS</span>
+                      <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1">
                         {adaptiveData.knowledge_gaps.length}
                       </div>
                     </div>
                   </div>
 
                   <div className="space-y-2">
-                    <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                    <h4 className="text-xs font-bold text-foreground-secondary uppercase tracking-wider">
                       Prioritized Learning Recommendations
                     </h4>
                     {adaptiveData.recommended_actions.map((act, idx) => (
                       <div
                         key={idx}
-                        className="p-3.5 rounded-xl bg-surface-subtle border border-surface-border/70 flex items-center justify-between gap-3 text-xs"
+                        className="p-3.5 rounded-xl bg-surface-subtle border border-surface-border flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <Badge variant={act.priority === 'HIGH' ? 'warning' : 'secondary'}>
                               {act.priority} PRIORITY
                             </Badge>
-                            <span className="font-semibold text-white">{act.title}</span>
+                            <span className="font-semibold text-foreground">{act.title}</span>
                           </div>
-                          <p className="text-slate-400">{act.reason}</p>
+                          <p className="text-muted-foreground">{act.reason}</p>
                         </div>
                         {act.concept_tag && (
                           <Button
@@ -1097,7 +1157,7 @@ All model interactions occur securely on the server with prompt-injection defens
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-400 py-6 text-center">
+                <p className="text-xs text-muted-foreground py-6 text-center">
                   Complete a Knowledge Check to establish your SM-2 spaced-repetition schedule.
                 </p>
               )}

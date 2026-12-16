@@ -1,26 +1,40 @@
+'use client';
+
 import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { LearnovaLogo } from '@/components/brand/learnova-logo';
+import { useI18n } from '@/lib/i18n';
 
 export default function NotFound() {
+  const { t } = useI18n();
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <div className="max-w-md w-full text-center space-y-6">
-        <div className="w-16 h-16 bg-brand-50 text-brand-600 rounded-full flex items-center justify-center mx-auto text-2xl font-bold">
+    <div className="min-h-screen flex items-center justify-center bg-surface-secondary px-4 py-12">
+      <div className="max-w-md w-full text-center space-y-6 rounded-2xl border border-surface-border bg-surface-card p-8 shadow-sm">
+        <div className="flex justify-center">
+          <LearnovaLogo size="sm" showTagline={false} />
+        </div>
+        <div className="w-16 h-16 bg-blue-50 text-brand-600 border border-blue-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500/30 rounded-2xl flex items-center justify-center mx-auto text-2xl font-bold">
           404
         </div>
         <div className="space-y-2">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Page Not Found
+            {t('notFound.title')}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            The academic resource or page you requested does not exist or has been relocated.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            {t('notFound.description')}
           </p>
         </div>
-        <div>
-          <Link
-            href="/"
-            className="inline-flex items-center justify-center rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow transition-colors hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-          >
-            Return to Home
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <Link href="/">
+            <Button variant="primary" size="md">
+              {t('notFound.returnHome')}
+            </Button>
+          </Link>
+          <Link href="/explore">
+            <Button variant="outline" size="md">
+              {t('notFound.browseFeed')}
+            </Button>
           </Link>
         </div>
       </div>

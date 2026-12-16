@@ -213,4 +213,101 @@ describe('MonetizationController Endpoints & Security Tests', () => {
     await expect(controller.getMyCreatorEarnings(mockStudent)).rejects.toThrow(ForbiddenException);
     expect(service.getCreatorEarningsSummary).not.toHaveBeenCalled();
   });
+
+  it('enforces CreatorEligibilityService on creator earnings and fails closed on payout requests (P2.1)', async () => {
+    const mockEligibility: any = {
+      assertCanAccessMonetization: vi
+        .fn()
+        .mockRejectedValueOnce(new ForbiddenException('Minor accounts cannot access commercial earnings.')),
+      assertCanReceivePayouts: vi
+        .fn()
+        .mockRejectedValue(new ForbiddenException('Payouts are not enabled until provider onboarding completes.')),
+    };
+
+    const guardedController = new MonetizationController(service, mockEligibility);
+    const mockCreator: any = { id: 'creator-uuid-77', role: UserRole.CREATOR };
+
+    await expect(guardedController.getMyCreatorEarnings(mockCreator)).rejects.toThrow(ForbiddenException);
+    expect(service.getCreatorEarningsSummary).not.toHaveBeenCalled();
+
+    await expect(guardedController.requestCreatorPayout(mockCreator)).rejects.toThrow(ForbiddenException);
+    expect(mockEligibility.assertCanReceivePayouts).toHaveBeenCalledWith('creator-uuid-77');
+  });
+
+  it('gates GET monetization/admin/creators/:creatorId/earnings behind active DB admin verification (P2.2)', async () => {
+    const mockEligibility: any = {
+      assertIsActiveAdmin: vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new ForbiddenException('Access Denied: Active administrator DB authority is required.')),
+    };
+
+    const guardedController = new MonetizationController(service, mockEligibility);
+    const activeAdmin: any = { id: 'admin-1', role: UserRole.ADMIN };
+    const demotedAdmin: any = { id: 'admin-demoted', role: UserRole.ADMIN };
+
+    vi.spyOn(service, 'getCreatorEarningsSummary').mockResolvedValueOnce({
+      creator_id: 'creator-target-1',
+      currency: 'USD',
+      total_gross_cents: 10000,
+      total_platform_fee_cents: 1500,
+      total_net_cents: 8500,
+      available_balance_cents: 8500,
+      pending_payout_cents: 0,
+      lifetime_paid_cents: 0,
+      can_receive_payouts: false,
+      payout_records: [],
+    });
+
+    const allowed = await guardedController.getCreatorEarningsForAdmin(activeAdmin, 'creator-target-1');
+    expect(allowed.success).toBe(true);
+    expect(allowed.data.can_receive_payouts).toBe(false);
+
+    await expect(
+      guardedController.getCreatorEarningsForAdmin(demotedAdmin, 'creator-target-1')
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('forwards creator/admin P2.4 payout routes securely and blocks missing service fail-closed', async () => {
+    const mockPayoutService: any = {
+      assessEligibility: vi.fn().mockResolvedValue({ can_receive_payouts: false, eligible_to_reserve: true }),
+      approveRequest: vi.fn().mockResolvedValue({ id: 'pr-1', status: 'APPROVED' }),
+      runIsolatedSimulation: vi.fn().mockResolvedValue({ is_simulation: true, money_transferred: false }),
+    };
+
+    const payoutController = new MonetizationController(
+      service,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      mockPayoutService
+    );
+
+    const elig = await payoutController.getMyPayoutEligibility(
+      { id: 'creator-1', role: UserRole.CREATOR } as any,
+      'USD',
+      '5000'
+    );
+    expect(elig.data.can_receive_payouts).toBe(false);
+
+    const approved = await payoutController.approvePayoutRequest(
+      { id: 'admin-1', role: UserRole.ADMIN } as any,
+      'pr-1',
+      { reason: 'Verified' }
+    );
+    expect(approved.data.status).toBe('APPROVED');
+
+    const sim = await payoutController.runPayoutSimulation(
+      { id: 'admin-1', role: UserRole.ADMIN } as any,
+      { creator_id: 'creator-1', currency: 'USD', amount_minor_units: 2500, idempotency_key: 'sim-1' }
+    );
+    expect(sim.data.is_simulation).toBe(true);
+    expect(sim.data.money_transferred).toBe(false);
+
+    // Controller without payoutService fails closed
+    await expect(
+      controller.getMyPayoutEligibility({ id: 'creator-1', role: UserRole.CREATOR } as any)
+    ).rejects.toThrow(ForbiddenException);
+  });
 });

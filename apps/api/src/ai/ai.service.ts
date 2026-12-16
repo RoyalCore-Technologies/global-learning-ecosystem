@@ -5,10 +5,13 @@ import {
   ForbiddenException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { AcademicAiProvider } from './providers/academic-ai.provider.js';
 import { AiSafetyService } from './safety/ai-safety.service.js';
+import { SafetyPolicyService } from '../safety/safety-policy.service.js';
 import type {
   AiQueryRequestDto,
   AiQueryResponseDto,
@@ -33,9 +36,10 @@ export class AiService {
   private readonly safetyService: AiSafetyService;
 
   constructor(
-    private readonly databaseService: DatabaseService,
-    private readonly aiProvider: AcademicAiProvider,
-    aiSafetyService?: AiSafetyService
+    @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Inject(AcademicAiProvider) private readonly aiProvider: AcademicAiProvider,
+    @Optional() @Inject(AiSafetyService) aiSafetyService?: AiSafetyService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
   ) {
     this.safetyService = aiSafetyService || new AiSafetyService();
   }
@@ -166,6 +170,11 @@ export class AiService {
     let currentSessionId = sessionId;
     let persistedHistory: Array<{ sender: 'user' | 'ai'; text: string }> =
       dto.conversation_history || [];
+
+    // 0. Server-authoritative child-safety AI capability check (consent scope, ban, tombstone, age)
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(userId, 'ACCESS_AI_ASSISTANT');
+    }
 
     // 1. Authorize course & lesson context if provided
     const authorizedContext = await this.resolveAuthorizedContext(

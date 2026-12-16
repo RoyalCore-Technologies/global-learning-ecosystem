@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { normalizePagination } from '../common/pagination.util.js';
 import type { Notification, NotificationPreferences } from '@platform/types';
 import type { NotificationPreferencesDto } from '../profiles/dto/update-profile.dto.js';
 
@@ -30,8 +31,7 @@ export class NotificationsService {
     limit: number;
   }> {
     const client = this.databaseService.getClient();
-    const from = (page - 1) * limit;
-    const to = from + limit - 1;
+    const { page: safePage, limit: safeLimit, from, to } = normalizePagination(page, limit, 20, 50);
 
     const [listRes, unreadRes] = await Promise.all([
       client
@@ -56,8 +56,8 @@ export class NotificationsService {
       data: (listRes.data || []) as Notification[],
       total: listRes.count || 0,
       unreadCount: unreadRes.count || 0,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 

@@ -6,6 +6,7 @@ export type Theme = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
 export const THEME_STORAGE_KEY = 'learnova_theme';
+export const DEFAULT_THEME: Theme = 'light';
 
 interface ThemeContextValue {
   theme: Theme;
@@ -17,22 +18,38 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 function getSystemTheme(): ResolvedTheme {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyThemeClass(resolved: ResolvedTheme) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (resolved === 'dark') {
+    root.classList.add('dark');
+    root.classList.remove('light');
+    root.style.colorScheme = 'dark';
+  } else {
+    root.classList.add('light');
+    root.classList.remove('dark');
+    root.style.colorScheme = 'light';
+  }
 }
 
 export function ThemeProvider({
   children,
-  defaultTheme = 'system',
+  defaultTheme = DEFAULT_THEME,
 }: {
   children: React.ReactNode;
   defaultTheme?: Theme;
 }) {
   const [theme, setThemeState] = useState<Theme>(defaultTheme);
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(
+    defaultTheme === 'dark' ? 'dark' : 'light'
+  );
   const [mounted, setMounted] = useState(false);
 
-  // Initialize theme from storage or system on mount
+  // Initialize theme from storage on mount; first-time visitors always default to light
   useEffect(() => {
     setMounted(true);
     let initialTheme: Theme = defaultTheme;
@@ -42,7 +59,7 @@ export function ThemeProvider({
         initialTheme = stored;
       }
     } catch {
-      // Storage unavailable, fallback to defaultTheme
+      // Storage unavailable, fallback to defaultTheme ('light')
     }
 
     setThemeState(initialTheme);
@@ -50,20 +67,6 @@ export function ThemeProvider({
     setResolvedTheme(resolved);
     applyThemeClass(resolved);
   }, [defaultTheme]);
-
-  const applyThemeClass = (resolved: ResolvedTheme) => {
-    if (typeof document === 'undefined') return;
-    const root = document.documentElement;
-    if (resolved === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-      root.style.colorScheme = 'dark';
-    } else {
-      root.classList.add('light');
-      root.classList.remove('dark');
-      root.style.colorScheme = 'light';
-    }
-  };
 
   // Listen for OS system theme changes when theme === 'system'
   useEffect(() => {
@@ -107,7 +110,7 @@ export function ThemeProvider({
     <ThemeContext.Provider
       value={{
         theme,
-        resolvedTheme: mounted ? resolvedTheme : 'dark',
+        resolvedTheme: mounted ? resolvedTheme : defaultTheme === 'dark' ? 'dark' : 'light',
         setTheme,
         toggleTheme,
       }}

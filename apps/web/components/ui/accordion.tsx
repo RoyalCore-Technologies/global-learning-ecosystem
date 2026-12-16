@@ -15,7 +15,6 @@ export interface AccordionItemProps {
 }
 
 export function AccordionItem({
-  id: _id,
   title,
   subtitle,
   badge,
@@ -28,8 +27,8 @@ export function AccordionItem({
   return (
     <div
       className={cn(
-        'rounded-xl border border-surface-border bg-surface-card/60 overflow-hidden transition-all',
-        isOpen ? 'border-surface-border' : 'hover:border-surface-border/90',
+        'rounded-xl border border-surface-border bg-surface-card overflow-hidden transition-all',
+        isOpen ? 'border-surface-border-hover shadow-sm' : 'hover:border-surface-border-hover',
         className
       )}
     >
@@ -37,25 +36,26 @@ export function AccordionItem({
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
-        className="w-full flex items-center justify-between p-4 text-left transition-colors hover:bg-surface-elevated/40"
+        className="w-full flex items-center justify-between p-4 text-start transition-colors hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       >
-        <div className="flex-1 min-w-0 pr-4">
+        <div className="flex-1 min-w-0 pe-4">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-white text-sm tracking-tight">{title}</span>
+            <span className="font-semibold text-foreground text-sm tracking-tight">{title}</span>
             {badge}
           </div>
-          {subtitle && <p className="text-xs text-slate-400 mt-0.5 truncate">{subtitle}</p>}
+          {subtitle && <p className="text-xs text-muted-foreground mt-0.5 truncate">{subtitle}</p>}
         </div>
         <ChevronDown
           className={cn(
-            'w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200',
-            isOpen && 'rotate-180 text-brand-indigo-400'
+            'w-4 h-4 text-muted-foreground shrink-0 transition-transform duration-200',
+            isOpen && 'rotate-180 text-primary'
           )}
+          aria-hidden="true"
         />
       </button>
 
       {isOpen && (
-        <div className="p-4 pt-1 border-t border-surface-border/50 bg-surface-base/30 text-xs sm:text-sm text-slate-300">
+        <div className="p-4 pt-3 border-t border-surface-border bg-surface-elevated/60 text-xs sm:text-sm text-foreground-secondary">
           {children}
         </div>
       )}

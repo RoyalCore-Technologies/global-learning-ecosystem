@@ -29,9 +29,10 @@ export function AvatarStack({
   if (!avatars || avatars.length === 0) return null;
 
   const visibleAvatars = avatars.slice(0, max);
-  const remainingCount = totalCount !== undefined
-    ? Math.max(0, totalCount - visibleAvatars.length)
-    : Math.max(0, avatars.length - max);
+  const remainingCount =
+    totalCount !== undefined
+      ? Math.max(0, totalCount - visibleAvatars.length)
+      : Math.max(0, avatars.length - max);
 
   const sizeClasses = {
     xs: 'w-6 h-6 text-[10px]',
@@ -65,7 +66,7 @@ export function AvatarStack({
       {remainingCount > 0 && (
         <div
           className={cn(
-            'relative inline-flex items-center justify-center rounded-full border border-surface-border bg-surface-elevated font-semibold text-slate-200 ring-2 ring-surface-base shrink-0',
+            'relative inline-flex items-center justify-center rounded-full border border-surface-border bg-surface-subtle font-semibold text-foreground-secondary ring-2 ring-surface-base shrink-0',
             sizeClasses
           )}
           title={overflowLabel || `+${remainingCount} more learners`}

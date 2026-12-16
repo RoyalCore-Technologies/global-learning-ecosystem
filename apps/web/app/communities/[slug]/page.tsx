@@ -4,107 +4,74 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { AvatarStack } from '@/components/ui/avatar-stack';
 import { Dialog } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ReportModal } from '@/components/moderation/report-modal';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
+import { useToast } from '@/components/ui/toast';
+import { useAuth } from '@/lib/auth/auth-context';
+import { useI18n } from '@/lib/i18n';
 import { apiClient, ApiError } from '@/lib/api-client';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import type { Community, CommunityMember, Post, CommunityRole, CommunityChannel, StudyRoom } from '@platform/types';
+import type { Community, CommunityMember, Post, CommunityRole } from '@platform/types';
 import {
   Users,
   Lock,
-  Globe,
   PlusCircle,
   MessageSquare,
-  Shield,
   ShieldCheck,
   UserCheck,
   UserMinus,
-  Settings,
   Flag,
-  Share2,
-  Calendar,
   ArrowLeft,
-  CheckCircle2,
-  Clock,
-  Sparkles,
 } from 'lucide-react';
 
 export default function CommunityDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const toast = useToast();
+  const { user } = useAuth();
+  const { t, formatDate, translateError } = useI18n();
   const slug = params?.slug as string;
 
-  const [currentUser, setCurrentUser] = useState<{ id: string; role: string; name: string } | null>(null);
-  const [community, setCommunity] = useState<(Community & { user_membership?: { role: CommunityRole; joined_at: string } | null }) | null>(null);
+  const [community, setCommunity] = useState<
+    (Community & { user_membership?: { role: CommunityRole; joined_at: string } | null }) | null
+  >(null);
   const [members, setMembers] = useState<CommunityMember[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
-  const [channels, setChannels] = useState<CommunityChannel[]>([]);
-  const [activeChannel, setActiveChannel] = useState<string>('discussions');
-  const [studyRooms, setStudyRooms] = useState<StudyRoom[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Active Tab
   const [activeTab, setActiveTab] = useState<'DISCUSSIONS' | 'ROSTER' | 'ABOUT'>('DISCUSSIONS');
-
-  // Membership action loading
   const [isJoiningLeaving, setIsJoiningLeaving] = useState(false);
 
-  // New Post Dialog
   const [isNewPostOpen, setIsNewPostOpen] = useState(false);
   const [postTitle, setPostTitle] = useState('');
   const [postContent, setPostContent] = useState('');
   const [isSubmittingPost, setIsSubmittingPost] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
 
-  // Report Dialog
   const [isReportOpen, setIsReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('');
-  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
-  const [reportSuccess, setReportSuccess] = useState(false);
+  const [memberToRemove, setMemberToRemove] = useState<CommunityMember | null>(null);
+  const [removingMember, setRemovingMember] = useState(false);
 
-  // Check auth
-  useEffect(() => {
-    async function checkAuth() {
-      try {
-        const supabase = getSupabaseBrowserClient();
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user) {
-          const profileRes = await apiClient<{ role: string; display_name: string }>('profiles/me');
-          setCurrentUser({
-            id: session.user.id,
-            role: profileRes.data?.role || 'STUDENT',
-            name: profileRes.data?.display_name || 'User',
-          });
-        }
-      } catch {
-        setCurrentUser(null);
-      }
-    }
-    checkAuth();
-  }, []);
-
-  // Fetch Community details
   const fetchCommunityData = useCallback(async () => {
     if (!slug) return;
     setIsLoading(true);
     setError(null);
 
     try {
-      const res = await apiClient<Community & { user_membership?: { role: CommunityRole; joined_at: string } | null }>(
-        `communities/${slug}`
-      );
+      const res = await apiClient<
+        Community & { user_membership?: { role: CommunityRole; joined_at: string } | null }
+      >(`communities/${slug}`);
 
       if (res.success && res.data) {
         setCommunity(res.data);
 
-        // Fetch community posts and members in parallel
         const [postsRes, membersRes] = await Promise.all([
           apiClient<Post[]>(`posts?community_id=${res.data.id}&limit=20`),
           apiClient<CommunityMember[]>(`communities/${res.data.id}/members`),
@@ -119,19 +86,22 @@ export default function CommunityDetailPage() {
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      setError(apiErr.message || 'Failed to load community details.');
+      setError(
+        err instanceof ApiError
+          ? translateError(err.code, err.message)
+          : apiErr.message || t('communities.errorAccessDesc')
+      );
     } finally {
       setIsLoading(false);
     }
-  }, [slug]);
+  }, [slug, t, translateError]);
 
   useEffect(() => {
-    fetchCommunityData();
+    void fetchCommunityData();
   }, [fetchCommunityData]);
 
-  // Handle Join Community
   const handleJoin = async () => {
-    if (!currentUser) {
+    if (!user) {
       router.push(`/auth/login?next=/communities/${slug}`);
       return;
     }
@@ -143,19 +113,19 @@ export default function CommunityDetailPage() {
         method: 'POST',
       });
       if (res.success) {
+        toast.success(`Joined ${community.name}`);
         await fetchCommunityData();
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(apiErr.message || 'Failed to join circle.');
+      toast.error(apiErr.message || 'Failed to join circle.');
     } finally {
       setIsJoiningLeaving(false);
     }
   };
 
-  // Handle Leave Community
   const handleLeave = async () => {
-    if (!currentUser || !community) return;
+    if (!user || !community) return;
 
     setIsJoiningLeaving(true);
     try {
@@ -163,20 +133,20 @@ export default function CommunityDetailPage() {
         method: 'POST',
       });
       if (res.success) {
+        toast.info(`Left ${community.name}`);
         await fetchCommunityData();
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(apiErr.message || 'Failed to leave circle.');
+      toast.error(apiErr.message || 'Failed to leave circle.');
     } finally {
       setIsJoiningLeaving(false);
     }
   };
 
-  // Handle Create Post in Community
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !community) return;
+    if (!user || !community) return;
 
     setIsSubmittingPost(true);
     setPostError(null);
@@ -198,6 +168,7 @@ export default function CommunityDetailPage() {
         setPostTitle('');
         setPostContent('');
         setPosts((prev) => [createdPost, ...prev]);
+        toast.success('Discussion inquiry published.');
       }
     } catch (err) {
       const apiErr = err as ApiError;
@@ -207,71 +178,46 @@ export default function CommunityDetailPage() {
     }
   };
 
-  // Handle Report Community
-  const handleReport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentUser || !community) return;
-
-    setIsSubmittingReport(true);
-    try {
-      const res = await apiClient('moderation/reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          target_type: 'COMMUNITY',
-          target_id: community.id,
-          reason: reportReason.trim(),
-        }),
-      });
-      if (res.success) {
-        setReportSuccess(true);
-        setTimeout(() => {
-          setIsReportOpen(false);
-          setReportSuccess(false);
-          setReportReason('');
-        }, 1500);
-      }
-    } catch (err) {
-      const apiErr = err as ApiError;
-      alert(apiErr.message || 'Failed to file report.');
-    } finally {
-      setIsSubmittingReport(false);
-    }
-  };
-
-  // Role management (LEAD promoting to MODERATOR or vice versa)
   const handlePromoteRole = async (targetUserId: string, newRole: CommunityRole) => {
     if (!community) return;
     try {
-      const res = await apiClient<CommunityMember>(`communities/${community.id}/members/${targetUserId}/role`, {
-        method: 'PATCH',
-        body: JSON.stringify({ role: newRole }),
-      });
+      const res = await apiClient<CommunityMember>(
+        `communities/${community.id}/members/${targetUserId}/role`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ role: newRole }),
+        }
+      );
       if (res.success) {
         setMembers((prev) =>
           prev.map((m) => (m.user_id === targetUserId ? { ...m, role: newRole } : m))
         );
+        toast.success(`Member role updated to ${newRole}.`);
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(apiErr.message || 'Failed to update member role.');
+      toast.error(apiErr.message || 'Failed to update member role.');
     }
   };
 
-  // Kick member (LEAD/creator only)
-  const handleRemoveMember = async (targetUserId: string) => {
-    if (!community) return;
-    if (!confirm('Are you sure you want to remove this scholar from the circle?')) return;
-
+  const confirmRemoveMember = async () => {
+    if (!community || !memberToRemove) return;
+    setRemovingMember(true);
     try {
-      const res = await apiClient(`communities/${community.id}/members/${targetUserId}`, {
-        method: 'DELETE',
-      });
+      const res = await apiClient(
+        `communities/${community.id}/members/${memberToRemove.user_id}`,
+        { method: 'DELETE' }
+      );
       if (res.success) {
-        setMembers((prev) => prev.filter((m) => m.user_id !== targetUserId));
+        setMembers((prev) => prev.filter((m) => m.user_id !== memberToRemove.user_id));
+        toast.success('Member removed from circle.');
+        setMemberToRemove(null);
       }
     } catch (err) {
       const apiErr = err as ApiError;
-      alert(apiErr.message || 'Failed to remove member.');
+      toast.error(apiErr.message || 'Failed to remove member.');
+    } finally {
+      setRemovingMember(false);
     }
   };
 
@@ -294,9 +240,10 @@ export default function CommunityDetailPage() {
       <AppShell>
         <div className="max-w-2xl mx-auto py-12">
           <ErrorState
-            title="Unable to Access Circle"
-            message={error || 'The requested community was not found or access is restricted.'}
+            title={t('communities.errorAccessTitle')}
+            message={error || t('communities.errorAccessDesc')}
             onRetry={() => router.push('/communities')}
+            retryLabel={t('common.retryRequest')}
           />
         </div>
       </AppShell>
@@ -305,49 +252,56 @@ export default function CommunityDetailPage() {
 
   const isMember = !!community.user_membership;
   const userRole = community.user_membership?.role;
-  const isLeadOrCreator = userRole === 'LEAD' || community.creator_id === currentUser?.id || currentUser?.role === 'ADMIN';
+  const isLeadOrCreator =
+    userRole === 'LEAD' || community.creator_id === user?.id || user?.role === 'ADMIN';
 
   return (
     <AppShell>
-      <div className="max-w-5xl mx-auto space-y-6">
-        {/* Back navigation */}
+      <div className="max-w-5xl mx-auto space-y-6 pb-16">
         <Link
           href="/communities"
-          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Circles
+          <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" /> {t('communities.backToCircles')}
         </Link>
 
-        {/* Community Hero Banner */}
-        <div className="relative rounded-2xl overflow-hidden border border-surface-border bg-gradient-to-br from-surface-card via-surface-card to-surface-subtle shadow-xl">
-          <div className="h-32 bg-gradient-to-r from-brand-cyan-950/40 via-surface-subtle to-purple-950/30 border-b border-surface-border/60" />
+        <div className="relative rounded-2xl overflow-hidden border border-surface-border bg-surface-card shadow-sm">
+          <div className="h-28 bg-gradient-to-r from-cyan-100 via-blue-50 to-indigo-100 dark:from-cyan-950/40 dark:via-surface-subtle dark:to-purple-950/30 border-b border-surface-border" />
 
-          <div className="p-6 pt-0 relative flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12">
+          <div className="p-6 pt-0 relative flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-10">
             <div className="flex items-end gap-4">
-              <div className="w-20 h-20 rounded-2xl bg-surface-card border-2 border-surface-border flex items-center justify-center text-brand-cyan-400 shadow-lg">
+              <div className="w-20 h-20 rounded-2xl bg-surface-card border-2 border-surface-border flex items-center justify-center shadow-md shrink-0">
                 {community.is_private ? (
-                  <Lock className="w-9 h-9 text-amber-400" />
+                  <Lock className="w-9 h-9 text-amber-600 dark:text-amber-400" />
                 ) : (
-                  <Users className="w-9 h-9 text-brand-cyan-400" />
+                  <Users className="w-9 h-9 text-brand-cyan-600 dark:text-brand-cyan-400" />
                 )}
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 pt-10 sm:pt-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                  <h1 dir="auto" className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
                     {community.name}
                   </h1>
                   {community.is_private ? (
-                    <Badge variant="warning" className="text-[10px]">Private Circle</Badge>
+                    <Badge variant="warning" className="text-[10px]">
+                      {t('communities.privateCircle')}
+                    </Badge>
                   ) : (
-                    <Badge variant="secondary" className="text-[10px]">Public Circle</Badge>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {t('communities.publicCircle')}
+                    </Badge>
                   )}
                   {isMember && (
                     <Badge variant="success" className="text-[10px]">
-                      {userRole === 'LEAD' ? 'Circle Lead' : userRole === 'MODERATOR' ? 'Moderator' : 'Joined'}
+                      {userRole === 'LEAD'
+                        ? t('communities.roleLead')
+                        : userRole === 'MODERATOR'
+                        ? t('communities.roleModerator')
+                        : t('communities.roleJoined')}
                     </Badge>
                   )}
                 </div>
-                <div className="flex items-center gap-3 text-xs text-slate-400 flex-wrap">
+                <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
                   {members.length > 0 && (
                     <AvatarStack
                       avatars={members.map((m) => ({
@@ -360,15 +314,16 @@ export default function CommunityDetailPage() {
                       totalCount={community.member_count}
                     />
                   )}
-                  <span>{community.member_count} {community.member_count === 1 ? 'member' : 'members'}</span>
-                  <span>•</span>
-                  <span>Created {new Date(community.created_at).toLocaleDateString()}</span>
+                  <span>
+                    {t('communities.membersCount', { count: community.member_count })}
+                  </span>
+                  <span>&bull;</span>
+                  <span>{t('communities.createdAtLabel', { date: formatDate(community.created_at) })}</span>
                 </div>
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex items-center gap-2 self-start sm:self-end">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-end">
               {isMember ? (
                 <>
                   <Button
@@ -377,7 +332,7 @@ export default function CommunityDetailPage() {
                     leftIcon={<PlusCircle className="w-3.5 h-3.5" />}
                     onClick={() => setIsNewPostOpen(true)}
                   >
-                    Start Discussion
+                    {t('communities.startDiscussion')}
                   </Button>
                   <Button
                     size="sm"
@@ -386,7 +341,7 @@ export default function CommunityDetailPage() {
                     isLoading={isJoiningLeaving}
                     onClick={handleLeave}
                   >
-                    Leave
+                    {t('communities.leaveCircle')}
                   </Button>
                 </>
               ) : (
@@ -397,105 +352,94 @@ export default function CommunityDetailPage() {
                   isLoading={isJoiningLeaving}
                   onClick={handleJoin}
                 >
-                  Join Circle
+                  {t('communities.joinBtn')}
                 </Button>
               )}
 
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label="Report community"
+                aria-label={t('communities.reportCommunityAria')}
                 onClick={() => setIsReportOpen(true)}
               >
-                <Flag className="w-3.5 h-3.5 text-slate-400 hover:text-red-400" />
+                <Flag className="w-3.5 h-3.5 text-muted-foreground hover:text-rose-600" />
               </Button>
             </div>
           </div>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex items-center gap-2 border-b border-surface-border/60 pb-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('DISCUSSIONS')}
-            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
-              activeTab === 'DISCUSSIONS'
-                ? 'bg-brand-cyan-500/20 text-brand-cyan-300 border border-brand-cyan-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Discussions ({posts.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('ROSTER')}
-            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
-              activeTab === 'ROSTER'
-                ? 'bg-brand-cyan-500/20 text-brand-cyan-300 border border-brand-cyan-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Member Roster ({members.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('ABOUT')}
-            className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
-              activeTab === 'ABOUT'
-                ? 'bg-brand-cyan-500/20 text-brand-cyan-300 border border-brand-cyan-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Charter &amp; Rules
-          </button>
+        <div className="flex flex-wrap items-center gap-2 border-b border-surface-border pb-2">
+          {(
+            [
+              { id: 'DISCUSSIONS', label: t('communities.tabDiscussions', { count: posts.length }) },
+              { id: 'ROSTER', label: t('communities.tabRoster', { count: members.length }) },
+              { id: 'ABOUT', label: t('communities.tabCharter') },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-primary text-primary-foreground font-semibold'
+                  : 'text-foreground-secondary hover:text-foreground hover:bg-surface-subtle'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        {/* Tab 1: Discussions Feed */}
         {activeTab === 'DISCUSSIONS' && (
           <div className="space-y-4">
             {posts.length === 0 ? (
               <EmptyState
                 icon={MessageSquare}
-                title="No Community Discussions Yet"
-                description="Pose a challenging technical inquiry or share recent findings with fellow circle members."
-                actionLabel={isMember ? 'Post Inquiry' : undefined}
+                title={t('communities.noDiscussionsTitle')}
+                description={t('communities.noDiscussionsDesc')}
+                actionLabel={isMember ? t('communities.postInquiryBtn') : undefined}
                 onAction={isMember ? () => setIsNewPostOpen(true) : undefined}
               />
             ) : (
               <div className="space-y-3">
                 {posts.map((post) => (
-                  <Card key={post.id} className="border-surface-border hover:border-brand-cyan-500/30 transition-colors">
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between text-xs text-slate-400">
+                  <Card key={post.id} className="hover:border-primary/40 transition-colors">
+                    <CardHeader className="pb-2 border-b-0">
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <div className="flex items-center gap-2">
                           <Avatar
                             src={post.author?.avatar_url || undefined}
                             name={post.author?.display_name || 'Author'}
                             size="sm"
                           />
-                          <span className="font-medium text-slate-300">{post.author?.display_name}</span>
-                          <span className="text-slate-600">•</span>
-                          <span>{new Date(post.created_at).toLocaleDateString()}</span>
+                          <span className="font-semibold text-foreground">
+                            {post.author?.display_name}
+                          </span>
+                          <span>&bull;</span>
+                          <span>{formatDate(post.created_at)}</span>
                         </div>
-                        <Badge variant="secondary" className="text-[10px]">{post.type}</Badge>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {post.type}
+                        </Badge>
                       </div>
                       <Link href={`/posts/${post.slug}`}>
-                        <CardTitle className="text-base text-white pt-2 hover:text-brand-cyan-300 transition-colors">
+                        <CardTitle dir="auto" className="text-base text-foreground pt-2 hover:text-primary transition-colors">
                           {post.title}
                         </CardTitle>
                       </Link>
                     </CardHeader>
-                    <CardContent className="text-xs text-slate-300 line-clamp-3">
+                    <CardContent dir="auto" className="text-xs text-foreground-secondary line-clamp-3 pt-0">
                       {post.summary || post.content}
                     </CardContent>
-                    <CardFooter className="pt-2 border-t border-surface-border/40 text-[11px] text-slate-400 flex items-center justify-between">
+                    <CardFooter className="pt-3 text-[11px] text-muted-foreground flex items-center justify-between">
                       <div className="flex items-center gap-4">
-                        <span>{post.upvote_count} endorsements</span>
-                        <span>{post.comment_count} replies</span>
+                        <span>{t('communities.endorsementsCount', { count: post.upvote_count })}</span>
+                        <span>{t('communities.repliesCount', { count: post.comment_count })}</span>
                       </div>
                       <Link href={`/posts/${post.slug}`}>
-                        <Button size="sm" variant="ghost" className="text-xs text-brand-cyan-400">
-                          Join Discussion
+                        <Button size="sm" variant="ghost" className="text-xs text-primary">
+                          {t('communities.joinDiscussion')}
                         </Button>
                       </Link>
                     </CardFooter>
@@ -506,47 +450,54 @@ export default function CommunityDetailPage() {
           </div>
         )}
 
-        {/* Tab 2: Member Roster */}
         {activeTab === 'ROSTER' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              {members.map((m) => (
-                <div
-                  key={m.id}
-                  className="p-3 bg-surface-card border border-surface-border rounded-xl flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Avatar
-                      src={m.profile?.avatar_url || undefined}
-                      name={m.profile?.display_name || 'Member'}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-white truncate">
-                        {m.profile?.display_name || 'Member'}
-                      </div>
-                      <div className="text-[10px] text-slate-400 truncate">
-                        Joined {new Date(m.joined_at).toLocaleDateString()}
-                      </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {members.map((m) => (
+              <div
+                key={m.id}
+                className="p-3 bg-surface-card border border-surface-border rounded-xl flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Avatar
+                    src={m.profile?.avatar_url || undefined}
+                    name={m.profile?.display_name || 'Member'}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-foreground truncate">
+                      {m.profile?.display_name || 'Member'}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground truncate">
+                      {t('communities.joinedDate', { date: formatDate(m.joined_at) })}
                     </div>
                   </div>
+                </div>
 
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <Badge
-                      variant={m.role === 'LEAD' ? 'default' : m.role === 'MODERATOR' ? 'warning' : 'secondary'}
-                      className="text-[10px]"
-                    >
-                      {m.role}
-                    </Badge>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <Badge
+                    variant={
+                      m.role === 'LEAD'
+                        ? 'default'
+                        : m.role === 'MODERATOR'
+                        ? 'warning'
+                        : 'secondary'
+                    }
+                    className="text-[10px]"
+                  >
+                    {m.role}
+                  </Badge>
 
-                    {/* Leader Controls: promote, change role, or remove */}
-                    {isLeadOrCreator && m.user_id !== community.creator_id && m.user_id !== currentUser?.id && (
+                  {isLeadOrCreator &&
+                    m.user_id !== community.creator_id &&
+                    m.user_id !== user?.id && (
                       <div className="flex items-center gap-1">
                         <select
                           aria-label="Change member role"
                           value={m.role}
-                          onChange={(e) => handlePromoteRole(m.user_id, e.target.value as CommunityRole)}
-                          className="text-[10px] bg-surface-subtle border border-surface-border rounded px-1.5 py-0.5 text-slate-300 focus:outline-none"
+                          onChange={(e) =>
+                            handlePromoteRole(m.user_id, e.target.value as CommunityRole)
+                          }
+                          className="text-[10px] bg-surface-elevated border border-surface-border rounded px-1.5 py-0.5 text-foreground focus:outline-none"
                         >
                           <option value="MEMBER">Member</option>
                           <option value="MODERATOR">Mod</option>
@@ -554,76 +505,88 @@ export default function CommunityDetailPage() {
                         </select>
                         <button
                           type="button"
-                          aria-label="Remove member"
-                          onClick={() => handleRemoveMember(m.user_id)}
-                          className="p-1 text-slate-500 hover:text-red-400 rounded transition-colors"
+                          aria-label={t('communities.removeMemberConfirm')}
+                          onClick={() => setMemberToRemove(m)}
+                          className="p-1 text-muted-foreground hover:text-rose-600 rounded transition-colors"
                         >
                           <UserMinus className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     )}
-                  </div>
                 </div>
-              ))}
-            </div>
+              </div>
+            ))}
           </div>
         )}
 
-        {/* Tab 3: About & Rules */}
         {activeTab === 'ABOUT' && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="md:col-span-2 space-y-4">
-              <Card className="border-surface-border">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm text-white">Circle Charter</CardTitle>
+                  <CardTitle className="text-sm text-foreground">{t('communities.charterTitle')}</CardTitle>
                 </CardHeader>
-                <CardContent className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">
-                  {community.description || 'No charter description provided.'}
+                <CardContent dir="auto" className="text-xs text-foreground-secondary leading-relaxed whitespace-pre-wrap">
+                  {community.description || t('communities.noCharterDesc')}
                 </CardContent>
               </Card>
 
-              <Card className="border-surface-border">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm text-white">Inquiry Standards &amp; Code of Conduct</CardTitle>
+                  <CardTitle className="text-sm text-foreground">
+                    {t('communities.conductTitle')}
+                  </CardTitle>
                 </CardHeader>
-                <CardContent className="text-xs text-slate-300 space-y-2">
+                <CardContent className="text-xs text-foreground-secondary space-y-2.5">
                   <div className="flex items-start gap-2">
-                    <ShieldCheck className="w-4 h-4 text-brand-cyan-400 mt-0.5 flex-shrink-0" />
-                    <span><strong>Academic Rigor:</strong> Back assertions with citations, formal proofs, benchmarks, or reproducible code.</span>
+                    <ShieldCheck className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
+                    <span>
+                      <strong className="text-foreground">Academic Rigor:</strong> Back assertions with citations, formal proofs, benchmarks, or reproducible code.
+                    </span>
                   </div>
                   <div className="flex items-start gap-2">
-                    <ShieldCheck className="w-4 h-4 text-brand-cyan-400 mt-0.5 flex-shrink-0" />
-                    <span><strong>Respectful Disagreement:</strong> Critique ideas vigorously while treating contributors with collegial dignity.</span>
+                    <ShieldCheck className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
+                    <span>
+                      <strong className="text-foreground">Respectful Disagreement:</strong> Critique ideas vigorously while treating contributors with collegial dignity.
+                    </span>
                   </div>
                   <div className="flex items-start gap-2">
-                    <ShieldCheck className="w-4 h-4 text-brand-cyan-400 mt-0.5 flex-shrink-0" />
-                    <span><strong>No Engagement Farming:</strong> Low-effort promotion, unsolicited marketing, and spam result in immediate removal.</span>
+                    <ShieldCheck className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
+                    <span>
+                      <strong className="text-foreground">No Engagement Farming:</strong> Low-effort promotion and unsolicited spam result in immediate removal.
+                    </span>
                   </div>
                 </CardContent>
               </Card>
             </div>
 
-            <div className="space-y-4">
-              <Card className="border-surface-border">
+            <div>
+              <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm text-white">Circle Metadata</CardTitle>
+                  <CardTitle className="text-sm text-foreground">{t('communities.metadataTitle')}</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-3 text-xs text-slate-300">
-                  <div className="flex justify-between py-1 border-b border-surface-border/40">
-                    <span className="text-slate-400">Privacy Status</span>
-                    <span className="font-medium text-white">{community.is_private ? 'Private (Invite Only)' : 'Public'}</span>
+                <CardContent className="space-y-3 text-xs text-foreground-secondary">
+                  <div className="flex justify-between py-1 border-b border-surface-border">
+                    <span className="text-muted-foreground">{t('communities.privacyStatus')}</span>
+                    <span className="font-medium text-foreground">
+                      {community.is_private ? t('communities.privacyPrivate') : t('communities.privacyPublic')}
+                    </span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-surface-border/40">
-                    <span className="text-slate-400">Total Scholars</span>
-                    <span className="font-medium text-white">{community.member_count}</span>
+                  <div className="flex justify-between py-1 border-b border-surface-border">
+                    <span className="text-muted-foreground">{t('communities.totalScholars')}</span>
+                    <span className="font-medium text-foreground">{community.member_count}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-surface-border/40">
-                    <span className="text-slate-400">Circle Founder</span>
-                    <span className="font-medium text-white">{community.creator?.display_name || 'Founder'}</span>
+                  <div className="flex justify-between py-1 border-b border-surface-border">
+                    <span className="text-muted-foreground">{t('communities.circleFounder')}</span>
+                    <span className="font-medium text-foreground">
+                      {community.creator?.display_name || 'Founder'}
+                    </span>
                   </div>
                   <div className="flex justify-between py-1">
-                    <span className="text-slate-400">Created On</span>
-                    <span className="font-medium text-white">{new Date(community.created_at).toLocaleDateString()}</span>
+                    <span className="text-muted-foreground">{t('communities.createdOn')}</span>
+                    <span className="font-medium text-foreground">
+                      {formatDate(community.created_at)}
+                    </span>
                   </div>
                 </CardContent>
               </Card>
@@ -631,50 +594,60 @@ export default function CommunityDetailPage() {
           </div>
         )}
 
-        {/* Start Discussion Dialog */}
         <Dialog
           isOpen={isNewPostOpen}
           onClose={() => setIsNewPostOpen(false)}
-          title={`Start Discussion in ${community.name}`}
-          description="Inquiries posted here will be immediately visible to fellow scholars in this circle."
+          title={t('communities.newPostModalTitle', { name: community.name })}
+          description={t('communities.newPostModalDesc')}
           maxWidth="md"
         >
           <form onSubmit={handleCreatePost} className="space-y-4 pt-2">
             {postError && (
-              <div className="p-3 bg-red-950/40 border border-red-500/30 text-red-300 text-xs rounded-lg">
+              <div
+                role="alert"
+                className="p-3 bg-rose-50 border border-rose-200 text-rose-800 dark:bg-red-950/40 dark:border-red-500/30 dark:text-red-300 text-xs rounded-xl"
+              >
                 {postError}
               </div>
             )}
 
             <div>
-              <label htmlFor="post-title" className="block text-xs font-medium text-slate-300 mb-1">
-                Discussion Topic / Inquiry Title *
+              <label
+                htmlFor="post-title"
+                className="block text-xs font-semibold text-foreground-secondary mb-1"
+              >
+                {t('communities.topicTitleLabel')}
               </label>
               <input
                 id="post-title"
                 type="text"
+                dir="auto"
                 required
                 minLength={3}
                 maxLength={250}
-                placeholder="e.g. Formal proof boundaries in Raft leader election"
+                placeholder={t('communities.topicTitlePlaceholder')}
                 value={postTitle}
                 onChange={(e) => setPostTitle(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500"
+                className="w-full px-3 py-2 text-xs bg-surface-card border border-surface-border rounded-xl text-foreground focus:outline-none focus:border-primary"
               />
             </div>
 
             <div>
-              <label htmlFor="post-content" className="block text-xs font-medium text-slate-300 mb-1">
-                Content &amp; Context *
+              <label
+                htmlFor="post-content"
+                className="block text-xs font-semibold text-foreground-secondary mb-1"
+              >
+                {t('communities.topicContentLabel')}
               </label>
               <textarea
                 id="post-content"
+                dir="auto"
                 required
                 rows={5}
-                placeholder="Share your hypothesis, questions, formulas, or benchmarks..."
+                placeholder={t('communities.topicContentPlaceholder')}
                 value={postContent}
                 onChange={(e) => setPostContent(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-brand-cyan-500 resize-none font-mono text-[11px]"
+                className="w-full px-3 py-2 text-xs bg-surface-card border border-surface-border rounded-xl text-foreground focus:outline-none focus:border-primary resize-none font-mono"
               />
             </div>
 
@@ -685,72 +658,35 @@ export default function CommunityDetailPage() {
                 size="sm"
                 onClick={() => setIsNewPostOpen(false)}
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                isLoading={isSubmittingPost}
-              >
-                Publish Inquiry
+              <Button type="submit" variant="primary" size="sm" isLoading={isSubmittingPost}>
+                {t('communities.publishInquiryBtn')}
               </Button>
             </div>
           </form>
         </Dialog>
 
-        {/* Report Community Dialog */}
-        <Dialog
+        <ReportModal
           isOpen={isReportOpen}
           onClose={() => setIsReportOpen(false)}
-          title="Report Academic Circle"
-          description="Flag potential violations of scientific ethics, harassment, or platform conduct to human moderators."
-          maxWidth="sm"
-        >
-          <form onSubmit={handleReport} className="space-y-4 pt-2">
-            {reportSuccess ? (
-              <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs rounded-lg flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Report filed for human moderation.
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label htmlFor="report-reason" className="block text-xs font-medium text-slate-300 mb-1">
-                    Reason for report *
-                  </label>
-                  <textarea
-                    id="report-reason"
-                    required
-                    rows={4}
-                    placeholder="Provide specific context regarding the violation..."
-                    value={reportReason}
-                    onChange={(e) => setReportReason(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs bg-surface-subtle border border-surface-border rounded-lg text-white focus:outline-none focus:border-red-500 resize-none"
-                  />
-                </div>
+          targetType="COMMUNITY"
+          targetId={community.id}
+          targetLabel={community.name}
+        />
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-surface-border">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setIsReportOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="danger"
-                    size="sm"
-                    isLoading={isSubmittingReport}
-                  >
-                    Submit Report
-                  </Button>
-                </div>
-              </>
-            )}
-          </form>
-        </Dialog>
+        <ConfirmDialog
+          isOpen={Boolean(memberToRemove)}
+          onClose={() => setMemberToRemove(null)}
+          onConfirm={confirmRemoveMember}
+          title={t('communities.removeMemberTitle')}
+          description={t('communities.removeMemberDesc', {
+            name: memberToRemove?.profile?.display_name || '',
+            circle: community.name,
+          })}
+          confirmLabel={t('communities.removeMemberConfirm')}
+          isLoading={removingMember}
+        />
       </div>
     </AppShell>
   );

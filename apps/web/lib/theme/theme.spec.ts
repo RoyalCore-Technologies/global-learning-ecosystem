@@ -1,5 +1,5 @@
 ﻿import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { THEME_STORAGE_KEY } from './theme-context';
+import { THEME_STORAGE_KEY, DEFAULT_THEME } from './theme-context';
 
 describe('Workstream C: Adaptive Theme System Specification', () => {
   let mockStorage: Record<string, string>;
@@ -52,6 +52,11 @@ describe('Workstream C: Adaptive Theme System Specification', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('defaults to light mode for first-time visitors', () => {
+    expect(DEFAULT_THEME).toBe('light');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
 
   it('stores and retrieves theme preferences in localStorage', () => {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CoursesService } from './courses.service.js';
 import { DatabaseService } from '../database/database.service.js';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { UserRole } from '@platform/types';
 
 describe('CoursesService', () => {
@@ -829,6 +829,146 @@ describe('CoursesService', () => {
       const res = await service.getCourseBySlugOrId('empty-course');
       expect(res.id).toBe('c-empty');
       expect(res.modules).toEqual([]);
+    });
+  });
+
+  describe('P2.1 Paid Course Eligibility Enforcement', () => {
+    it('rejects paid or PREMIUM course creation when CreatorEligibilityService blocks paid monetization', async () => {
+      const mockEligibility = {
+        assertCanAuthorPaidCourse: vi.fn().mockRejectedValue(
+          new ForbiddenException('Paid monetization requires verified adult creator eligibility.')
+        ),
+        assertCanAuthorEducationalContent: vi.fn().mockResolvedValue({ can_author_educational_content: true }),
+      } as any;
+
+      const gatedService = new CoursesService(mockDatabaseService, mockEligibility);
+
+      await expect(
+        gatedService.createCourse('minor-creator', {
+          title: 'Paid Premium Course',
+          description: 'Attempted paid track by ineligible user.',
+          tier: 'PREMIUM',
+          price_cents: 4900,
+        })
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(mockEligibility.assertCanAuthorPaidCourse).toHaveBeenCalledWith('minor-creator');
+    });
+
+    it('rejects upgrading a FREE course to PREMIUM or positive pricing when instructor lacks paid eligibility', async () => {
+      const mockEligibility = {
+        assertCanAuthorPaidCourse: vi.fn().mockRejectedValue(
+          new ForbiddenException('Paid monetization requires verified adult creator eligibility.')
+        ),
+      } as any;
+
+      mockSupabaseClient.from.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: { id: 'course-1', instructor_id: 'unverified-inst', tier: 'FREE', price_cents: 0 },
+              error: null,
+            }),
+          }),
+        }),
+      });
+
+      const gatedService = new CoursesService(mockDatabaseService, mockEligibility);
+
+      await expect(
+        gatedService.updateCourse('course-1', 'unverified-inst', false, {
+          tier: 'PREMIUM',
+          price_cents: 2500,
+        })
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(mockEligibility.assertCanAuthorPaidCourse).toHaveBeenCalledWith('unverified-inst');
+    });
+
+    it('rejects FREE courses with positive price_cents with BadRequestException', async () => {
+      const mockEligibility = {
+        assertCanAuthorPaidCourse: vi.fn(),
+        assertCanAuthorEducationalContent: vi.fn(),
+      } as any;
+
+      const gatedService = new CoursesService(mockDatabaseService, mockEligibility);
+
+    await expect(
+        gatedService.createCourse('inst-1', {
+          title: 'Contradictory Tier Course',
+          description: 'FREE tier cannot carry price_cents > 0.',
+          tier: 'FREE',
+          price_cents: 1999,
+        })
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects demoted/banned ADMIN JWTs on deleteCourse and all module/lesson mutations (P2.2)', async () => {
+      const mockEligibility = {
+        isActiveAdminInDb: vi.fn().mockResolvedValue(false),
+        assertCanAuthorEducationalContent: vi.fn().mockResolvedValue({ can_author_educational_content: true }),
+      } as any;
+
+      mockSupabaseClient.from.mockImplementation((table: string) => {
+        if (table === 'courses') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: 'c-1', instructor_id: 'real-owner' },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'course_modules') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: 'm-1', course_id: 'c-1' },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'lessons') {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: 'l-1', module_id: 'm-1' },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        return {};
+      });
+
+      const hardenedCourses = new CoursesService(mockDatabaseService, mockEligibility);
+
+      await expect(hardenedCourses.deleteCourse('c-1', 'stale-admin', true)).rejects.toThrow(ForbiddenException);
+      await expect(
+        hardenedCourses.createModule('c-1', 'stale-admin', true, { title: 'Injected Mod' })
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        hardenedCourses.updateModule('m-1', 'stale-admin', true, { title: 'Tampered Mod' })
+      ).rejects.toThrow(ForbiddenException);
+      await expect(hardenedCourses.deleteModule('m-1', 'stale-admin', true)).rejects.toThrow(ForbiddenException);
+      await expect(
+        hardenedCourses.createLesson('m-1', 'stale-admin', true, {
+          title: 'Injected Lesson',
+          content: 'Unauthorized',
+        })
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        hardenedCourses.updateLesson('l-1', 'stale-admin', true, { title: 'Tampered Lesson' })
+      ).rejects.toThrow(ForbiddenException);
+      await expect(hardenedCourses.deleteLesson('l-1', 'stale-admin', true)).rejects.toThrow(ForbiddenException);
     });
   });
 });

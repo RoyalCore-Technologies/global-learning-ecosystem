@@ -8,10 +8,15 @@ import {
   Body,
   Req,
   UseGuards,
+  Inject,
+  Optional,
+  ParseUUIDPipe,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { SafetyService } from './safety.service.js';
+import { SafetyPolicyService } from './safety-policy.service.js';
 import { DeclareAgeDto } from './dto/declare-age.dto.js';
 import {
   CreateGuardianConsentDto,
@@ -20,6 +25,7 @@ import {
 } from './dto/guardian-consent.dto.js';
 import { CreateApprovedContactDto } from './dto/approved-contact.dto.js';
 import { InitiatePrivacyRequestDto } from './dto/privacy-request.dto.js';
+import { BlockUserDto } from './dto/block-user.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { ChildSafetyOfficerGuard } from '../moderation/guards/child-safety-officer.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -29,7 +35,10 @@ import type { AgeAssuranceLevel } from '@platform/types';
 @ApiTags('Age-Appropriate Design, Safety & Privacy')
 @Controller('safety')
 export class SafetyController {
-  constructor(private readonly safetyService: SafetyService) {}
+  constructor(
+    @Inject(SafetyService) private readonly safetyService: SafetyService,
+    @Optional() @Inject(SafetyPolicyService) private readonly safetyPolicyService?: SafetyPolicyService
+  ) {}
 
   private extractBearerToken(req: Request): string | undefined {
     const authHeader = req.headers.authorization;
@@ -163,8 +172,8 @@ export class SafetyController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'List all verified scholar wards linked to this guardian' })
   @ApiResponse({ status: 200, description: 'Wards list retrieved' })
-  async getWards(@CurrentUser() user: AuthenticatedUser) {
-    const wards = await this.safetyService.getWards(user.id);
+  async getWards(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const wards = await this.safetyService.getWards(user.id, this.extractBearerToken(req));
     return {
       success: true,
       data: wards,
@@ -179,7 +188,7 @@ export class SafetyController {
   @ApiResponse({ status: 403, description: 'Forbidden' })
   async getApprovedContacts(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('childId') childId: string
+    @Param('childId', ParseUUIDPipe) childId: string
   ) {
     const contacts = await this.safetyService.getApprovedContacts(user.id, childId);
     return {
@@ -196,13 +205,15 @@ export class SafetyController {
   @ApiResponse({ status: 403, description: 'Forbidden: not verified guardian or scope violated' })
   async addApprovedContact(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('childId') childId: string,
-    @Body() dto: CreateApprovedContactDto
+    @Param('childId', ParseUUIDPipe) childId: string,
+    @Body() dto: CreateApprovedContactDto,
+    @Req() req: Request
   ) {
     const contact = await this.safetyService.addApprovedContact(
       user.id,
       childId,
-      dto
+      dto,
+      this.extractBearerToken(req)
     );
     return {
       success: true,
@@ -276,5 +287,50 @@ export class SafetyController {
       success: true,
       data: requests,
     };
+  }
+
+  @Get('policy/capabilities')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Evaluate server-authoritative age & child-safety capabilities for current user' })
+  async getMySafetyCapabilities(@CurrentUser() user: AuthenticatedUser) {
+    if (!this.safetyPolicyService) {
+      throw new ForbiddenException('Safety policy service unavailable.');
+    }
+    const data = await this.safetyPolicyService.evaluateCapabilities(user.id);
+    return { success: true, data };
+  }
+
+  @Get('blocks')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'List accounts blocked by the current user' })
+  async listBlockedUsers(@CurrentUser() user: AuthenticatedUser) {
+    const data = await this.safetyService.listBlockedUsers(user.id);
+    return { success: true, data };
+  }
+
+  @Post('blocks')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Block another user across messaging, follows, and discovery' })
+  async blockUser(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: BlockUserDto
+  ) {
+    const data = await this.safetyService.blockUser(user.id, dto.target_user_id);
+    return { success: true, data };
+  }
+
+  @Delete('blocks/:targetUserId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Remove an active user block' })
+  async unblockUser(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('targetUserId', ParseUUIDPipe) targetUserId: string
+  ) {
+    const result = await this.safetyService.unblockUser(user.id, targetUserId);
+    return result;
   }
 }

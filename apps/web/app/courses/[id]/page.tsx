@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
 import { cn } from '@/lib/utils';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge, MasteryBadge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
@@ -15,11 +15,15 @@ import { useToast } from '@/components/ui/toast';
 import { CodeBlock } from '@/components/ui/code-block';
 import { Accordion, AccordionItem } from '@/components/ui/accordion';
 import { Dialog } from '@/components/ui/dialog';
-import { Skeleton, ErrorState, EmptyState } from '@/components/ui/feedback';
+import { Skeleton, ErrorState } from '@/components/ui/feedback';
 import { apiClient, streamAiClient, ApiError } from '@/lib/api-client';
-import { createCheckoutSession, getMyEntitlements } from '@/lib/monetization';
+import { createCheckoutSession, getMyEntitlements, formatMonetaryAmount } from '@/lib/monetization';
+import { useI18n } from '@/lib/i18n';
 import { isSafeCheckoutUrl } from '@/lib/security/redirect';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import {
+  getSupabaseBrowserClient,
+  isSupabaseBrowserConfigured,
+} from '@/lib/supabase/client';
 import {
   AI_SUPPORTED_LANGUAGES,
   AI_AGE_GROUPS,
@@ -60,20 +64,14 @@ import {
   Lock,
   Sparkles,
   AlertCircle,
-  Award,
   Video,
   Copy,
   Check,
   FileDown,
-  ExternalLink,
   Brain,
   RefreshCw,
   Target,
-  Lightbulb,
-  ArrowRight,
   Send,
-  GraduationCap,
-  HelpCircle,
   Globe,
   Shield,
   Square,
@@ -88,6 +86,7 @@ export default function CourseLectureInterfacePage({
   const courseSlugOrId = resolvedParams.id;
   const router = useRouter();
   const toast = useToast();
+  const { t, language, translateError } = useI18n();
 
   const [course, setCourse] = useState<Course | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -172,8 +171,8 @@ export default function CourseLectureInterfacePage({
         });
 
         setCompletedLessonMap(completedMap);
-        if (!activeLessonId && firstLessonId) {
-          setActiveLessonId(firstLessonId);
+        if (firstLessonId) {
+          setActiveLessonId((prev) => prev || firstLessonId);
         }
 
         // Fetch user entitlements in background
@@ -191,14 +190,18 @@ export default function CourseLectureInterfacePage({
     } catch (err) {
       const apiErr = err as ApiError;
       if (apiErr.statusCode === 404) {
-        setError('This course does not exist or has not been published yet.');
+        setError(t('courses.courseUnavailableDesc'));
       } else {
-        setError(apiErr.message || 'Failed to retrieve course details.');
+        setError(
+          err instanceof ApiError
+            ? translateError(err.code, err.message)
+            : apiErr.message || t('courses.courseUnavailableDesc')
+        );
       }
     } finally {
       setIsLoading(false);
     }
-  }, [courseSlugOrId, activeLessonId]);
+  }, [courseSlugOrId, t, translateError]);
 
   useEffect(() => {
     fetchCourseData();
@@ -208,20 +211,37 @@ export default function CourseLectureInterfacePage({
   const handleEnroll = async () => {
     if (!course) return;
 
-    // Check if user is logged in
-    const supabase = getSupabaseBrowserClient();
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
+    setEnrollmentMessage(null);
+    setEnrollmentError(null);
 
-    if (!session?.user) {
-      router.push(`/auth/login?next=${encodeURIComponent(window.location.pathname)}&message=Please sign in to enroll`);
+    if (!isSupabaseBrowserConfigured()) {
+      setEnrollmentError(
+        'Please sign in to enroll in this course. Authentication is not configured in this environment.'
+      );
+      return;
+    }
+
+    try {
+      const supabase = getSupabaseBrowserClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user) {
+        setEnrollmentError('Please sign in to enroll in this course.');
+        router.push(
+          `/auth/login?next=${encodeURIComponent(window.location.pathname)}&message=Please sign in to enroll`
+        );
+        return;
+      }
+    } catch {
+      setEnrollmentError(
+        'Unable to verify your authentication session right now. Please sign in and try again.'
+      );
       return;
     }
 
     setIsEnrolling(true);
-    setEnrollmentMessage(null);
-    setEnrollmentError(null);
 
     try {
       const res = await apiClient<CourseEnrollment>(`courses/${course.id}/enroll`, {
@@ -288,16 +308,18 @@ export default function CourseLectureInterfacePage({
   // Focus Mode & Course Player Keyboard Shortcuts (Batch 2 & Batch 5)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Do not hijack typing in inputs, textareas, editable regions, dialogs or unrelated controls
+      // Do not hijack typing or activation on interactive controls, dialogs, or inputs
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.tagName === 'A' ||
           target.isContentEditable ||
           target.closest('[role="dialog"]') ||
-          target.closest('input, textarea, select'))
+          target.closest('input, textarea, select, button, a'))
       ) {
         return;
       }
@@ -311,22 +333,38 @@ export default function CourseLectureInterfacePage({
       // Video Player Shortcuts: Space / k (Play/Pause), f (Focus Mode), Arrows (Seek)
       if (e.key === ' ' || e.key === 'k' || e.key === 'K') {
         e.preventDefault();
-        setIsPlaying((prev) => !prev);
+        if (videoRef.current) {
+          if (videoRef.current.paused) {
+            videoRef.current.play().catch(() => {});
+          } else {
+            videoRef.current.pause();
+          }
+        } else {
+          setIsPlaying((prev) => !prev);
+        }
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         setIsFocusMode((prev) => !prev);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        setCurrentProgressSec((prev) => Math.max(0, prev - 5));
+        const nextSec = Math.max(0, currentProgressSec - 5);
+        setCurrentProgressSec(nextSec);
+        if (videoRef.current) {
+          videoRef.current.currentTime = nextSec;
+        }
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        setCurrentProgressSec((prev) => Math.min(videoDurationSec || 300, prev + 5));
+        const nextSec = Math.min(videoDurationSec || 300, currentProgressSec + 5);
+        setCurrentProgressSec(nextSec);
+        if (videoRef.current) {
+          videoRef.current.currentTime = nextSec;
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isFocusMode, videoDurationSec]);
+  }, [isFocusMode, videoDurationSec, currentProgressSec]);
 
   // Handle Toggle Lesson Complete: POST /api/v1/lessons/:id/progress
   const handleToggleLessonComplete = async (lessonId: string) => {
@@ -421,20 +459,23 @@ export default function CourseLectureInterfacePage({
   }, [activeLesson?.id, activeLesson?.code_lab?.starter_code]);
 
   // Synchronize companion greeting & load persisted session per active lesson
+  const activeLessonIdValue = activeLesson?.id;
+  const activeLessonTitleValue = activeLesson?.title;
+
   useEffect(() => {
-    if (!activeLesson) return;
+    if (!activeLessonIdValue || !activeLessonTitleValue) return;
     let cancelled = false;
 
     const initMsg: AiChatMessage = {
-      id: `init-${activeLesson.id}`,
+      id: `init-${activeLessonIdValue}`,
       sender: 'ai',
-      text: `Hello! I am your AI Learning Companion for "${activeLesson.title}".\n\nI can assist you with step-by-step conceptual proofs, Socratic dialogue, assignment code reviews, or generate a quick knowledge-check quiz based on this lesson's invariants.`,
+      text: `Hello! I am your AI Learning Companion for "${activeLessonTitleValue}".\n\nI can assist you with step-by-step conceptual proofs, Socratic dialogue, assignment code reviews, or generate a quick knowledge-check quiz based on this lesson's invariants.`,
       citations: [
         'Learnova Curriculum Peer-Verified Standard',
         'Academic Literature Grounding Engine',
       ],
       follow_up_questions: [
-        `Can you explain the key intuition behind ${activeLesson.title}?`,
+        `Can you explain the key intuition behind ${activeLessonTitleValue}?`,
         `Walk me through an invariant proof for this lesson.`,
         `What are common failure modes or edge-cases in this topic?`,
       ],
@@ -450,34 +491,38 @@ export default function CourseLectureInterfacePage({
     setCompanionError(null);
     setCompanionMessages([initMsg]);
 
-    if (course?.id) {
-      getSupabaseBrowserClient()
-        .auth.getSession()
-        .then(async ({ data: { session } }) => {
-          if (!session?.user || cancelled) return;
-          try {
-            const sessRes = await apiClient<AiLearningSessionSummary[]>(
-              `ai/sessions?courseId=${encodeURIComponent(course.id)}&lessonId=${encodeURIComponent(activeLesson.id)}`
-            );
-            if (!cancelled && sessRes.success && Array.isArray(sessRes.data) && sessRes.data.length > 0) {
-              const latest = sessRes.data[0];
-              const detailRes = await apiClient<AiLearningSessionDetail>(`ai/sessions/${latest.id}`);
-              if (!cancelled && detailRes.success && detailRes.data && detailRes.data.messages.length > 0) {
-                setCompanionSessionId(detailRes.data.id);
-                setCompanionMessages(detailRes.data.messages);
+    if (course?.id && isSupabaseBrowserConfigured()) {
+      try {
+        getSupabaseBrowserClient()
+          .auth.getSession()
+          .then(async ({ data: { session } }) => {
+            if (!session?.user || cancelled) return;
+            try {
+              const sessRes = await apiClient<AiLearningSessionSummary[]>(
+                `ai/sessions?courseId=${encodeURIComponent(course.id)}&lessonId=${encodeURIComponent(activeLessonIdValue)}`
+              );
+              if (!cancelled && sessRes.success && Array.isArray(sessRes.data) && sessRes.data.length > 0) {
+                const latest = sessRes.data[0];
+                const detailRes = await apiClient<AiLearningSessionDetail>(`ai/sessions/${latest.id}`);
+                if (!cancelled && detailRes.success && detailRes.data && detailRes.data.messages.length > 0) {
+                  setCompanionSessionId(detailRes.data.id);
+                  setCompanionMessages(detailRes.data.messages);
+                }
               }
+            } catch {
+              // Non-blocking: start fresh session if unavailable
             }
-          } catch {
-            // Non-blocking: start fresh session if unavailable
-          }
-        })
-        .catch(() => {});
+          })
+          .catch(() => {});
+      } catch {
+        // Non-blocking: start fresh session if Supabase client unavailable
+      }
     }
 
     return () => {
       cancelled = true;
     };
-  }, [course?.id, activeLesson?.id, activeLesson?.title]);
+  }, [course?.id, activeLessonIdValue, activeLessonTitleValue]);
 
   const fetchAdaptiveRecommendations = useCallback(async () => {
     setIsLoadingAdaptive(true);
@@ -770,14 +815,15 @@ export default function CourseLectureInterfacePage({
       <AppShell>
         <div className="max-w-2xl mx-auto py-12">
           <ErrorState
-            title="Course Unavailable"
-            message={error || 'The requested track could not be loaded.'}
+            title={t('courses.courseUnavailableTitle')}
+            message={error || t('courses.courseUnavailableDesc')}
             onRetry={fetchCourseData}
+            retryLabel={t('common.retryRequest')}
           />
           <div className="mt-6 text-center">
             <Link href="/courses">
-              <Button size="sm" variant="secondary" leftIcon={<ChevronLeft className="w-4 h-4" />}>
-                Browse Course Catalog
+              <Button size="sm" variant="secondary" leftIcon={<ChevronLeft className="w-4 h-4 rtl:rotate-180" />}>
+                {t('courses.browseCatalog')}
               </Button>
             </Link>
           </div>
@@ -787,9 +833,9 @@ export default function CourseLectureInterfacePage({
   }
 
   const instructorName =
-    course.instructor?.display_name || course.instructor?.username || 'Verified Educator';
+    course.instructor?.display_name || course.instructor?.username || t('courses.verifiedEducator');
   const instructorInstitution =
-    course.instructor?.institution || course.instructor?.headline || 'Learnova Academy';
+    course.instructor?.institution || course.instructor?.headline || t('common.appName');
 
   // Entitlement Rule Alignment:
   // Free courses or users with active ENTERPRISE tier have platform-wide access.
@@ -797,17 +843,20 @@ export default function CourseLectureInterfacePage({
   const hasAccessEntitlement =
     course.tier === 'FREE' ||
     !course.price_cents ||
-    (userEntitlement?.status === 'ACTIVE' && userEntitlement.tier === 'ENTERPRISE');
+    (userEntitlement?.status === 'ACTIVE' &&
+      (userEntitlement.tier === 'ENTERPRISE' ||
+        (course.tier !== 'PREMIUM' &&
+          (userEntitlement.tier === 'PRO_LEARNER' || userEntitlement.tier === 'CREATOR_PRO'))));
 
   return (
     <AppShell>
       <div className={cn("space-y-6 pb-16 transition-all", isFocusMode ? "max-w-full px-2" : "max-w-7xl mx-auto")}>
         {/* Focus Mode Sticky Banner */}
         {isFocusMode && (
-          <div className="sticky top-2 z-40 bg-surface-card/95 backdrop-blur-md border border-brand-indigo-500/40 px-4 py-2.5 flex items-center justify-between rounded-2xl shadow-xl mb-4 transition-all animate-in fade-in">
+          <div className="sticky top-2 z-40 bg-surface-card/95 backdrop-blur-md border border-primary/40 px-4 py-2.5 flex items-center justify-between rounded-2xl shadow-xl mb-4 transition-all animate-in fade-in">
             <div className="flex items-center gap-2.5 min-w-0">
-              <Badge variant="ai" className="text-[10px] shrink-0">Focus Mode</Badge>
-              <span className="text-xs font-semibold text-white truncate max-w-md">{activeLesson?.title || course.title}</span>
+              <Badge variant="ai" className="text-[10px] shrink-0">{t('courses.focusMode')}</Badge>
+              <span dir="auto" className="text-xs font-semibold text-foreground truncate max-w-md">{activeLesson?.title || course.title}</span>
             </div>
             <div className="flex items-center gap-2">
               <Button
@@ -815,9 +864,9 @@ export default function CourseLectureInterfacePage({
                 variant="outline"
                 onClick={() => setIsFocusMode(false)}
                 leftIcon={<Minimize2 className="w-3.5 h-3.5" />}
-                className="text-xs border-surface-border hover:bg-surface-elevated text-slate-200"
+                className="text-xs border-surface-border hover:bg-surface-elevated text-foreground"
               >
-                Exit Focus (Esc)
+                {t('courses.exitFocusShortcut')}
               </Button>
             </div>
           </div>
@@ -826,8 +875,8 @@ export default function CourseLectureInterfacePage({
         {/* Navigation Breadcrumbs */}
         <Breadcrumbs
           items={[
-            { label: 'Home', href: '/dashboard' },
-            { label: 'Courses', href: '/courses' },
+            { label: t('nav.dashboard'), href: '/dashboard' },
+            { label: t('nav.courses'), href: '/courses' },
             { label: course.title },
           ]}
           className="mb-1"
@@ -838,19 +887,25 @@ export default function CourseLectureInterfacePage({
           <div className="space-y-1 max-w-3xl">
             <div className="flex items-center gap-2 flex-wrap">
               <Badge variant={course.tier === 'FREE' ? 'secondary' : 'tier'}>
-                {course.tier} Track
+                {course.tier === 'FREE' ? t('courses.freeTrack') : t('courses.premiumTrack')}
               </Badge>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-elevated text-slate-300">
-                {course.level}
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-elevated text-foreground-secondary">
+                {course.level === 'BEGINNER'
+                  ? t('courses.beginner')
+                  : course.level === 'INTERMEDIATE'
+                  ? t('courses.intermediate')
+                  : course.level === 'ADVANCED'
+                  ? t('courses.advanced')
+                  : course.level}
               </span>
               {isEnrolled && (
                 <Badge variant="success" className="text-[10px]">
-                  Enrolled Student
+                  {t('common.verified')}
                 </Badge>
               )}
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight leading-snug">
+            <h1 dir="auto" className="text-xl sm:text-2xl font-bold text-foreground tracking-tight leading-snug">
               {course.title}
             </h1>
 
@@ -860,11 +915,11 @@ export default function CourseLectureInterfacePage({
                 src={course.instructor?.avatar_url || undefined}
                 size="xs"
               />
-              <span className="text-xs text-slate-300 font-semibold">{instructorName}</span>
-              <span className="text-xs text-slate-500">•</span>
-              <span className="text-xs text-slate-400">{instructorInstitution}</span>
-              <span className="text-xs text-slate-500">•</span>
-              <span className="text-xs text-slate-400">{course.enrolled_count} students</span>
+              <span className="text-xs text-foreground-secondary font-semibold">{instructorName}</span>
+              <span className="text-xs text-muted-foreground">•</span>
+              <span className="text-xs text-muted-foreground">{instructorInstitution}</span>
+              <span className="text-xs text-muted-foreground">•</span>
+              <span className="text-xs text-muted-foreground">{t('courses.studentsCount', { count: course.enrolled_count })}</span>
             </div>
           </div>
 
@@ -875,10 +930,10 @@ export default function CourseLectureInterfacePage({
               variant={isFocusMode ? 'primary' : 'secondary'}
               onClick={() => setIsFocusMode(!isFocusMode)}
               leftIcon={isFocusMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              title={isFocusMode ? 'Exit Focus Mode (Esc)' : 'Enter Focus Mode'}
+              title={isFocusMode ? t('courses.exitFocusShortcut') : t('courses.focusMode')}
               aria-pressed={isFocusMode}
             >
-              {isFocusMode ? 'Exit Focus' : 'Focus Mode'}
+              {isFocusMode ? t('courses.exitFocus') : t('courses.focusMode')}
             </Button>
             {isEnrolled ? (
               <>
@@ -898,7 +953,7 @@ export default function CourseLectureInterfacePage({
                     isLoading={isTogglingProgress}
                     onClick={() => handleToggleLessonComplete(activeLesson.id)}
                   >
-                    {completedLessonMap[activeLesson.id] ? 'Completed' : 'Mark Lesson Complete'}
+                    {completedLessonMap[activeLesson.id] ? t('courses.completed') : t('courses.markComplete')}
                   </Button>
                 )}
               </>
@@ -914,10 +969,12 @@ export default function CourseLectureInterfacePage({
                 }
               >
                 {course.tier === 'FREE' || !course.price_cents
-                  ? 'Enroll for Free'
+                  ? t('courses.enrollFree')
                   : hasAccessEntitlement
-                  ? 'Start Course (Enterprise)'
-                  : `Purchase Course ($${(course.price_cents / 100).toFixed(2)})`}
+                  ? t('courses.startEnterprise')
+                  : t('courses.purchaseCourse', {
+                      price: formatMonetaryAmount(course.price_cents, 'USD', language),
+                    })}
               </Button>
             )}
           </div>
@@ -925,24 +982,24 @@ export default function CourseLectureInterfacePage({
 
         {/* Informational Alerts */}
         {enrollmentMessage && (
-          <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-emerald-200 text-xs flex items-center justify-between animate-in fade-in">
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-500/40 dark:text-emerald-200 text-xs flex items-center justify-between animate-in fade-in">
             <span className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
               {enrollmentMessage}
             </span>
-            <button onClick={() => setEnrollmentMessage(null)} className="text-emerald-400 hover:text-white text-xs">
+            <button onClick={() => setEnrollmentMessage(null)} className="text-emerald-400 hover:text-foreground text-xs">
               ✕
             </button>
           </div>
         )}
 
         {enrollmentError && (
-          <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between animate-in fade-in">
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-500/40 dark:text-amber-200 text-xs flex items-center justify-between animate-in fade-in">
             <span className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
               {enrollmentError}
             </span>
-            <button onClick={() => setEnrollmentError(null)} className="text-amber-400 hover:text-white text-xs shrink-0 ml-2">
+            <button onClick={() => setEnrollmentError(null)} className="text-amber-400 hover:text-foreground text-xs shrink-0 ms-2">
               ✕
             </button>
           </div>
@@ -978,10 +1035,10 @@ export default function CourseLectureInterfacePage({
               <div className="relative z-10 p-4 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-center justify-between pointer-events-auto">
                 <div className="flex items-center gap-2">
                   <Badge variant={activeLesson?.is_preview ? 'success' : 'ai'}>
-                    {activeLesson?.is_preview ? 'Free Preview Lecture' : 'Verified Syllabus Lecture'}
+                    {activeLesson?.is_preview ? t('courses.freePreview') : t('courses.verifiedLecture')}
                   </Badge>
-                  <span className="text-xs text-white font-medium truncate max-w-sm">
-                    {activeLesson?.title || 'Lecture Player'}
+                  <span dir="auto" className="text-xs text-white font-medium truncate max-w-sm">
+                    {activeLesson?.title || t('courses.verifiedLecture')}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -990,19 +1047,20 @@ export default function CourseLectureInterfacePage({
                       href={slidesResource.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label="Download lecture slides"
+                      aria-label={t('courses.slides')}
                       className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors text-xs flex items-center gap-1"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Slides</span>
+                      <span className="hidden sm:inline">{t('courses.slides')}</span>
                     </a>
                   ) : null}
                   <button
+                    type="button"
                     aria-label="Share lesson link"
                     onClick={() => {
                       if (typeof window !== 'undefined') {
-                        navigator.clipboard.writeText(window.location.href);
-                        alert('Lecture link copied to clipboard!');
+                        navigator.clipboard?.writeText(window.location.href).catch(() => {});
+                        toast.success('Lecture link copied to clipboard.');
                       }
                     }}
                     className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
@@ -1020,9 +1078,9 @@ export default function CourseLectureInterfacePage({
                     <div className="w-12 h-12 rounded-2xl bg-surface-elevated text-amber-400 mx-auto flex items-center justify-center border border-surface-border">
                       <Lock className="w-6 h-6" />
                     </div>
-                    <h3 className="text-sm font-bold text-white">Enrollment Required</h3>
+                    <h3 className="text-sm font-bold text-white">{t('courses.enrollmentRequiredTitle')}</h3>
                     <p className="text-xs text-slate-300">
-                      This lecture is protected for enrolled students. Enroll to access video lectures, verified code labs, and milestone exercises.
+                      {t('courses.enrollmentRequiredDesc')}
                     </p>
                     <Button
                       size="sm"
@@ -1035,10 +1093,12 @@ export default function CourseLectureInterfacePage({
                       isLoading={isEnrolling}
                     >
                       {course.tier === 'FREE' || !course.price_cents
-                        ? 'Enroll for Free'
+                        ? t('courses.enrollFree')
                         : hasAccessEntitlement
-                        ? 'Start Course (Enterprise)'
-                        : `Purchase Course ($${(course.price_cents / 100).toFixed(2)})`}
+                        ? t('courses.startEnterprise')
+                        : t('courses.purchaseCourse', {
+                            price: formatMonetaryAmount(course.price_cents, 'USD', language),
+                          })}
                     </Button>
                   </div>
                 ) : allLessons.length === 0 ? (
@@ -1047,9 +1107,9 @@ export default function CourseLectureInterfacePage({
                     <div className="w-12 h-12 rounded-2xl bg-surface-elevated text-brand-indigo-400 mx-auto flex items-center justify-center border border-surface-border">
                       <BookOpen className="w-6 h-6" />
                     </div>
-                    <h3 className="text-sm font-bold text-white">Curriculum Under Preparation</h3>
+                    <h3 className="text-sm font-bold text-white">{t('courses.curriculumEmptyTitle')}</h3>
                     <p className="text-xs text-slate-300">
-                      The course author has not published any syllabus lessons yet. Check back shortly for updates.
+                      {t('courses.curriculumEmptyDesc')}
                     </p>
                   </div>
                 ) : !activeLesson?.video_url ? (
@@ -1058,9 +1118,9 @@ export default function CourseLectureInterfacePage({
                     <div className="w-12 h-12 rounded-2xl bg-surface-elevated text-slate-400 mx-auto flex items-center justify-center border border-surface-border">
                       <Video className="w-6 h-6" />
                     </div>
-                    <h3 className="text-sm font-bold text-white">Lecture Stream in Preparation</h3>
+                    <h3 className="text-sm font-bold text-white">{t('courses.streamPreparingTitle')}</h3>
                     <p className="text-xs text-slate-300">
-                      This syllabus lecture does not have an attached media stream yet. Review the verified concept notes, interactive code lab, and transcript below.
+                      {t('courses.streamPreparingDesc')}
                     </p>
                   </div>
                 ) : (
@@ -1164,27 +1224,27 @@ export default function CourseLectureInterfacePage({
             <div className="space-y-4">
               <div className="flex items-center gap-2 border-b border-surface-border pb-2 overflow-x-auto no-scrollbar">
                 {[
-                  { id: 'notes' as const, label: 'Concept Notes & Proofs', icon: BookOpen },
-                  { id: 'lab' as const, label: 'Interactive Code Lab', icon: Code2 },
-                  { id: 'companion' as const, label: 'AI Companion & Socratic Tutor', icon: Sparkles },
-                  { id: 'transcript' as const, label: 'Lecture Transcript', icon: FileText },
-                  { id: 'resources' as const, label: 'Resources & Downloads', icon: FileDown },
-                  { id: 'qa' as const, label: 'Peer Q&A & Endorsements', icon: MessageSquare },
-                ].map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeTab === t.id;
+                  { id: 'notes' as const, label: t('courses.tabNotes'), icon: BookOpen },
+                  { id: 'lab' as const, label: t('courses.tabLab'), icon: Code2 },
+                  { id: 'companion' as const, label: t('courses.tabCompanion'), icon: Sparkles },
+                  { id: 'transcript' as const, label: t('courses.tabTranscript'), icon: FileText },
+                  { id: 'resources' as const, label: t('courses.tabResources'), icon: FileDown },
+                  { id: 'qa' as const, label: t('courses.tabQa'), icon: MessageSquare },
+                ].map((tabItem) => {
+                  const Icon = tabItem.icon;
+                  const isActive = activeTab === tabItem.id;
                   return (
                     <button
-                      key={t.id}
-                      onClick={() => setActiveTab(t.id)}
+                      key={tabItem.id}
+                      onClick={() => setActiveTab(tabItem.id)}
                       className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                         isActive
-                          ? 'bg-brand-indigo-600 text-white shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-surface-elevated'
+                          ? 'bg-primary text-white shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-surface-elevated'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
-                      <span>{t.label}</span>
+                      <span>{tabItem.label}</span>
                     </button>
                   );
                 })}
@@ -1194,32 +1254,32 @@ export default function CourseLectureInterfacePage({
               {activeTab === 'notes' && (
                 <Card variant="elevated" className="p-6 space-y-4">
                   <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
-                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <BookOpen className="w-4 h-4 text-brand-indigo-400" />{' '}
-                      {activeLesson?.title || 'Lesson Core Concepts'}
+                    <h2 dir="auto" className="text-sm font-bold text-foreground flex items-center gap-2">
+                      <BookOpen className="w-4 h-4 text-primary" />{' '}
+                      {activeLesson?.title || t('courses.tabNotes')}
                     </h2>
-                    <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-500/30">
-                      Peer Verified
+                    <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-500/30">
+                      {t('courses.peerVerified')}
                     </span>
                   </div>
 
                   {activeLesson?.content ? (
-                    <div className="prose prose-invert prose-xs text-slate-300 leading-relaxed font-sans space-y-3 whitespace-pre-line">
+                    <div dir="auto" className="prose dark:prose-invert prose-xs text-foreground-secondary leading-relaxed font-sans space-y-3 whitespace-pre-line">
                       {activeLesson.content}
                     </div>
                   ) : !isEnrolled && !activeLesson?.is_preview ? (
                     <div className="p-8 text-center space-y-3 rounded-xl bg-surface-subtle/50 border border-surface-border">
                       <Lock className="w-8 h-8 text-amber-400 mx-auto" />
-                      <h3 className="text-sm font-bold text-white">Full Notes Restricted</h3>
-                      <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                        In-depth mathematical proofs, implementation walk-throughs, and lecture notes are unlocked upon course enrollment.
+                      <h3 className="text-sm font-bold text-foreground">{t('courses.notesRestrictedTitle')}</h3>
+                      <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                        {t('courses.notesRestrictedDesc')}
                       </p>
                       <Button size="sm" onClick={handleEnroll} isLoading={isEnrolling}>
-                        Enroll to Unlock Content
+                        {t('courses.enrollToUnlock')}
                       </Button>
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-400 italic">No notes provided for this lesson.</p>
+                    <p className="text-xs text-muted-foreground italic">{t('courses.noNotes')}</p>
                   )}
                 </Card>
               )}
@@ -1229,11 +1289,11 @@ export default function CourseLectureInterfacePage({
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                        <Code2 className="w-4 h-4 text-brand-cyan-400" /> Verifiable Assignment Playground
+                      <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                        <Code2 className="w-4 h-4 text-cyan-600 dark:text-cyan-400" /> {t('courses.playgroundTitle')}
                       </h2>
-                      <p className="text-xs text-slate-400">
-                        Interactive code scratchpad with formal invariant checks.
+                      <p className="text-xs text-muted-foreground">
+                        {t('courses.playgroundDesc')}
                       </p>
                     </div>
                     {activeLesson?.code_lab && (
@@ -1244,7 +1304,7 @@ export default function CourseLectureInterfacePage({
                           onClick={handleResetCode}
                           leftIcon={<RotateCcw className="w-3 h-3" />}
                         >
-                          Reset
+                          {t('courses.resetCode')}
                         </Button>
                         <Button
                           size="sm"
@@ -1252,7 +1312,7 @@ export default function CourseLectureInterfacePage({
                           onClick={handleCopyCode}
                           leftIcon={copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                         >
-                          {copiedCode ? 'Copied!' : 'Copy Code'}
+                          {copiedCode ? t('courses.copied') : t('courses.copyCode')}
                         </Button>
                       </div>
                     )}
@@ -1260,10 +1320,10 @@ export default function CourseLectureInterfacePage({
 
                   {activeLesson?.code_lab ? (
                     <div className="space-y-3">
-                      <div className="rounded-xl border border-surface-border bg-surface-subtle overflow-hidden">
+                      <div className="rounded-xl border border-surface-border bg-surface-subtle overflow-hidden" dir="ltr">
                         <div className="px-4 py-2 bg-surface-base border-b border-surface-border flex items-center justify-between text-xs">
-                          <span className="font-mono text-slate-300 font-semibold flex items-center gap-2">
-                            <Code2 className="w-3.5 h-3.5 text-brand-cyan-400" />
+                          <span className="font-mono text-foreground-secondary font-semibold flex items-center gap-2">
+                            <Code2 className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                             {activeLesson.code_lab.filename || 'solution'}
                           </span>
                           <Badge variant="tier" className="text-[10px] uppercase">
@@ -1274,15 +1334,15 @@ export default function CourseLectureInterfacePage({
                           value={userCode}
                           onChange={(e) => setUserCode(e.target.value)}
                           spellCheck={false}
-                          className="w-full h-64 p-4 font-mono text-xs bg-surface-subtle text-slate-100 resize-y focus:outline-none focus:ring-1 focus:ring-brand-indigo-500/50 leading-relaxed"
+                          className="w-full h-64 p-4 font-mono text-xs bg-surface-subtle text-foreground resize-y focus:outline-none focus:ring-1 focus:ring-primary/30/50 leading-relaxed"
                           placeholder="Write your solution here..."
                         />
                       </div>
 
                       {activeLesson.code_lab.test_assertions && (
                         <Card variant="elevated" className="p-4 space-y-2">
-                          <h3 className="text-xs font-bold text-white flex items-center gap-2">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Target Invariants &amp; Test Assertions
+                          <h3 className="text-xs font-bold text-foreground flex items-center gap-2">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> {t('courses.targetAssertions')}
                           </h3>
                           <CodeBlock
                             code={activeLesson.code_lab.test_assertions}
@@ -1292,16 +1352,16 @@ export default function CourseLectureInterfacePage({
                         </Card>
                       )}
 
-                      <div className="p-3 rounded-lg bg-surface-elevated/40 border border-surface-border/60 text-[11px] text-slate-400 flex items-start gap-2">
-                        <Sparkles className="w-4 h-4 text-brand-indigo-400 shrink-0 mt-0.5" />
+                      <div className="p-3 rounded-lg bg-surface-elevated/40 border border-surface-border/60 text-[11px] text-muted-foreground flex items-start gap-2">
+                        <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                         <p>
-                          <strong>Sandbox Scratchpad:</strong> Code changes are preserved locally during your session. Remote isolated container execution and proof verification are scheduled for Milestone M5.
+                          {t('courses.sandboxNotice')}
                         </p>
                       </div>
                     </div>
                   ) : (
-                    <Card className="p-8 text-center text-xs text-slate-400">
-                      No interactive code lab specified for this lecture.
+                    <Card className="p-8 text-center text-xs text-muted-foreground">
+                      {t('courses.noCodeLab')}
                     </Card>
                   )}
                 </div>
@@ -1315,14 +1375,14 @@ export default function CourseLectureInterfacePage({
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-surface-border/60">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                            <Sparkles className="w-4 h-4 text-brand-indigo-400" /> {companionLocaleStrings.companionTitle}
+                          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                            <Sparkles className="w-4 h-4 text-primary" /> {companionLocaleStrings.companionTitle}
                           </h2>
                           <Badge variant="secondary" className="text-[10px] font-mono">
                             {companionSessionId ? 'Continuous Session Active' : 'New Session'}
                           </Badge>
                         </div>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-muted-foreground">
                           Server-side streaming AI grounded in peer-reviewed literature, lesson context, and safety guardrails.
                         </p>
                       </div>
@@ -1337,7 +1397,7 @@ export default function CourseLectureInterfacePage({
                           }}
                           className="text-xs flex items-center gap-1.5"
                         >
-                          <Target className="w-3.5 h-3.5 text-brand-cyan-400" />
+                          <Target className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                           <span>{showAdaptiveDrawer ? 'Hide Mastery & SM-2' : companionLocaleStrings.adaptiveLabel}</span>
                         </Button>
                         <Button
@@ -1357,7 +1417,7 @@ export default function CourseLectureInterfacePage({
                     <div className="flex flex-col gap-2.5 pt-1">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[11px] font-mono text-slate-400">Mode:</span>
+                          <span className="text-[11px] font-mono text-muted-foreground">Mode:</span>
                           {[
                             { id: 'EXPLANATION' as const, label: 'Concept Breakdown' },
                             { id: 'SOCRATIC' as const, label: 'Socratic Dialogue' },
@@ -1369,8 +1429,8 @@ export default function CourseLectureInterfacePage({
                               onClick={() => setCompanionMode(m.id)}
                               className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
                                 companionMode === m.id
-                                  ? 'bg-brand-indigo-600 text-white shadow-sm'
-                                  : 'bg-surface-subtle text-slate-400 hover:text-slate-200 hover:bg-surface-elevated'
+                                  ? 'bg-primary text-white shadow-sm'
+                                  : 'bg-surface-subtle text-muted-foreground hover:text-foreground hover:bg-surface-elevated'
                               }`}
                             >
                               {m.label}
@@ -1379,7 +1439,7 @@ export default function CourseLectureInterfacePage({
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-mono text-slate-400">Level:</span>
+                          <span className="text-[11px] font-mono text-muted-foreground">Level:</span>
                           {(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((lvl) => (
                             <button
                               key={lvl}
@@ -1387,7 +1447,7 @@ export default function CourseLectureInterfacePage({
                               className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase transition-colors ${
                                 companionLevel === lvl
                                   ? 'bg-slate-200 text-slate-900 font-bold'
-                                  : 'text-slate-400 hover:text-slate-200'
+                                  : 'text-muted-foreground hover:text-foreground'
                               }`}
                             >
                               {lvl}
@@ -1398,13 +1458,13 @@ export default function CourseLectureInterfacePage({
 
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-surface-border/40 text-[11px]">
                         <div className="flex items-center gap-2">
-                          <Globe className="w-3.5 h-3.5 text-brand-cyan-400" />
-                          <span className="font-mono text-slate-400">Language:</span>
+                          <Globe className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                          <span className="font-mono text-muted-foreground">Language:</span>
                           <select
                             aria-label="Companion response language"
                             value={companionLanguage}
                             onChange={(e) => setCompanionLanguage(e.target.value)}
-                            className="bg-surface-subtle border border-surface-border rounded px-2 py-0.5 text-[11px] text-slate-200 focus:outline-none"
+                            className="bg-surface-subtle border border-surface-border rounded px-2 py-0.5 text-[11px] text-foreground focus:outline-none"
                           >
                             {AI_SUPPORTED_LANGUAGES.map((l) => (
                               <option key={l.code} value={l.code}>
@@ -1416,12 +1476,12 @@ export default function CourseLectureInterfacePage({
 
                         <div className="flex items-center gap-2">
                           <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                          <span className="font-mono text-slate-400">Age Calibration:</span>
+                          <span className="font-mono text-muted-foreground">Age Calibration:</span>
                           <select
                             aria-label="Learner age group"
                             value={companionAgeGroup}
                             onChange={(e) => setCompanionAgeGroup(e.target.value as LearningAgeGroup)}
-                            className="bg-surface-subtle border border-surface-border rounded px-2 py-0.5 text-[11px] text-slate-200 focus:outline-none"
+                            className="bg-surface-subtle border border-surface-border rounded px-2 py-0.5 text-[11px] text-foreground focus:outline-none"
                           >
                             {AI_AGE_GROUPS.map((g) => (
                               <option key={g.id} value={g.id}>
@@ -1436,11 +1496,11 @@ export default function CourseLectureInterfacePage({
 
                   {/* Adaptive Mastery & SM-2 Retention Drawer */}
                   {showAdaptiveDrawer && (
-                    <Card variant="elevated" className="p-5 space-y-4 border-brand-indigo-500/40 bg-brand-indigo-950/10">
+                    <Card variant="elevated" className="p-5 space-y-4 border-primary/40 bg-brand-indigo-950/10">
                       <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
                         <div className="flex items-center gap-2">
-                          <Target className="w-4 h-4 text-brand-indigo-400" />
-                          <h3 className="text-sm font-bold text-white">
+                          <Target className="w-4 h-4 text-primary" />
+                          <h3 className="text-sm font-bold text-foreground">
                             Adaptive Mastery &amp; SM-2 Spaced Repetition
                           </h3>
                         </div>
@@ -1449,40 +1509,40 @@ export default function CourseLectureInterfacePage({
                           variant="ghost"
                           onClick={fetchAdaptiveRecommendations}
                           isLoading={isLoadingAdaptive}
-                          className="h-7 text-xs text-slate-400 hover:text-white"
+                          className="h-7 text-xs text-muted-foreground hover:text-foreground"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
                         </Button>
                       </div>
 
                       {isLoadingAdaptive && !adaptiveData ? (
-                        <div className="p-6 text-center text-xs text-slate-400">Loading mastery evidence...</div>
+                        <div className="p-6 text-center text-xs text-muted-foreground">Loading mastery evidence...</div>
                       ) : adaptiveData ? (
                         <div className="space-y-4">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                             <div className="p-3 rounded-lg bg-surface-subtle border border-surface-border">
-                              <span className="text-[10px] font-mono text-slate-400">OVERALL RETENTION</span>
+                              <span className="text-[10px] font-mono text-muted-foreground">OVERALL RETENTION</span>
                               <div className="flex items-center justify-between mt-1">
-                                <span className="text-xl font-bold text-white">
+                                <span className="text-xl font-bold text-foreground">
                                   {adaptiveData.overall_mastery_percentage}%
                                 </span>
                                 <MasteryBadge masteryPercentage={adaptiveData.overall_mastery_percentage} className="text-[9px]" />
                               </div>
                             </div>
                             <div className="p-3 rounded-lg bg-surface-subtle border border-surface-border">
-                              <span className="text-[10px] font-mono text-slate-400">CONCEPTS TRACKED</span>
-                              <div className="text-xl font-bold text-brand-cyan-400 mt-1">
+                              <span className="text-[10px] font-mono text-muted-foreground">CONCEPTS TRACKED</span>
+                              <div className="text-xl font-bold text-cyan-600 dark:text-cyan-400 mt-1">
                                 {adaptiveData.total_concepts_tracked}
                               </div>
                             </div>
                             <div className="p-3 rounded-lg bg-surface-subtle border border-surface-border">
-                              <span className="text-[10px] font-mono text-slate-400">REVIEWS DUE (SM-2)</span>
+                              <span className="text-[10px] font-mono text-muted-foreground">REVIEWS DUE (SM-2)</span>
                               <div className="text-xl font-bold text-amber-400 mt-1">
                                 {adaptiveData.due_reviews.length}
                               </div>
                             </div>
                             <div className="p-3 rounded-lg bg-surface-subtle border border-surface-border">
-                              <span className="text-[10px] font-mono text-slate-400">KNOWLEDGE GAPS</span>
+                              <span className="text-[10px] font-mono text-muted-foreground">KNOWLEDGE GAPS</span>
                               <div className="text-xl font-bold text-rose-400 mt-1">
                                 {adaptiveData.knowledge_gaps.length}
                               </div>
@@ -1492,7 +1552,7 @@ export default function CourseLectureInterfacePage({
                           {/* Recommended Actions */}
                           {adaptiveData.recommended_actions.length > 0 && (
                             <div className="space-y-2">
-                              <h4 className="text-xs font-semibold text-slate-300">Recommended Next Steps:</h4>
+                              <h4 className="text-xs font-semibold text-foreground-secondary">Recommended Next Steps:</h4>
                               <div className="space-y-2">
                                 {adaptiveData.recommended_actions.map((act, idx) => (
                                   <div
@@ -1507,9 +1567,9 @@ export default function CourseLectureInterfacePage({
                                         >
                                           {act.priority} PRIORITY
                                         </Badge>
-                                        <span className="font-semibold text-white">{act.title}</span>
+                                        <span className="font-semibold text-foreground">{act.title}</span>
                                       </div>
-                                      <p className="text-slate-400">{act.reason}</p>
+                                      <p className="text-muted-foreground">{act.reason}</p>
                                     </div>
                                     {act.concept_tag && (
                                       <Button
@@ -1533,7 +1593,7 @@ export default function CourseLectureInterfacePage({
                           )}
                         </div>
                       ) : (
-                        <p className="text-xs text-slate-400 text-center py-4">
+                        <p className="text-xs text-muted-foreground text-center py-4">
                           Complete a lesson knowledge check to build your personalized mastery schedule.
                         </p>
                       )}
@@ -1546,12 +1606,12 @@ export default function CourseLectureInterfacePage({
                       <div className="flex items-center justify-between pb-3 border-b border-surface-border/60">
                         <div>
                           <div className="flex items-center gap-2">
-                            <Brain className="w-4 h-4 text-brand-cyan-400" />
-                            <h3 className="text-sm font-bold text-white">
+                            <Brain className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                            <h3 className="text-sm font-bold text-foreground">
                               Lesson Assessment: {companionAssessment.topic}
                             </h3>
                           </div>
-                          <p className="text-xs text-slate-400 mt-0.5">
+                          <p className="text-xs text-muted-foreground mt-0.5">
                             Adaptive quiz questions with SM-2 spaced repetition tracking.
                           </p>
                         </div>
@@ -1559,7 +1619,7 @@ export default function CourseLectureInterfacePage({
                           size="sm"
                           variant="ghost"
                           onClick={() => setCompanionAssessment(null)}
-                          className="h-7 text-xs text-slate-400"
+                          className="h-7 text-xs text-muted-foreground"
                         >
                           Close Quiz
                         </Button>
@@ -1605,7 +1665,7 @@ export default function CourseLectureInterfacePage({
                                 }`}
                               >
                                 <div className="flex items-center justify-between font-semibold">
-                                  <span className="text-white">Question {idx + 1}</span>
+                                  <span className="text-foreground">Question {idx + 1}</span>
                                   <Badge
                                     variant={fb.is_correct ? 'success' : 'secondary'}
                                     className="text-[9px]"
@@ -1613,8 +1673,8 @@ export default function CourseLectureInterfacePage({
                                     {fb.is_correct ? 'Correct' : 'Incorrect'}
                                   </Badge>
                                 </div>
-                                <p className="text-slate-300">{fb.explanation}</p>
-                                <div className="text-[10px] font-mono text-slate-400">
+                                <p className="text-foreground-secondary">{fb.explanation}</p>
+                                <div className="text-[10px] font-mono text-muted-foreground">
                                   Concept Invariant: {fb.concept_tag}
                                 </div>
                               </div>
@@ -1627,7 +1687,7 @@ export default function CourseLectureInterfacePage({
                           {companionAssessment.questions.map((q, qIdx) => (
                             <div key={q.id} className="space-y-2 p-3.5 rounded-xl bg-surface-subtle border border-surface-border">
                               <div className="flex items-start justify-between gap-2">
-                                <h4 className="text-xs font-semibold text-white">
+                                <h4 className="text-xs font-semibold text-foreground">
                                   {qIdx + 1}. {q.prompt}
                                 </h4>
                                 <Badge variant="secondary" className="text-[9px] font-mono">
@@ -1641,8 +1701,8 @@ export default function CourseLectureInterfacePage({
                                     key={optIdx}
                                     className={`flex items-center gap-2.5 p-2.5 rounded-lg text-xs cursor-pointer border transition-colors ${
                                       companionAnswers[q.id] === optIdx
-                                        ? 'bg-brand-indigo-950/40 border-brand-indigo-500/70 text-white'
-                                        : 'bg-surface-elevated/40 border-surface-border/40 text-slate-300 hover:bg-surface-elevated'
+                                        ? 'bg-brand-indigo-950/40 border-primary/70 text-foreground'
+                                        : 'bg-surface-elevated/40 border-surface-border/40 text-foreground-secondary hover:bg-surface-elevated'
                                     }`}
                                   >
                                     <input
@@ -1655,7 +1715,7 @@ export default function CourseLectureInterfacePage({
                                           [q.id]: optIdx,
                                         }))
                                       }
-                                      className="text-brand-indigo-600 focus:ring-brand-indigo-500"
+                                      className="text-brand-indigo-600 focus:ring-primary/30"
                                     />
                                     <span>{opt}</span>
                                   </label>
@@ -1683,7 +1743,7 @@ export default function CourseLectureInterfacePage({
 
                   {/* Chat Conversation Thread */}
                   <Card variant="elevated" className="p-4 space-y-4">
-                    <div className="space-y-4 max-h-[500px] overflow-y-auto pr-1">
+                    <div className="space-y-4 max-h-[500px] overflow-y-auto pe-1">
                       {companionMessages.map((msg) => (
                         <div
                           key={msg.id}
@@ -1692,21 +1752,21 @@ export default function CourseLectureInterfacePage({
                           }`}
                         >
                           {msg.sender === 'ai' && (
-                            <div className="w-8 h-8 rounded-full bg-brand-indigo-600/20 border border-brand-indigo-500/30 flex items-center justify-center shrink-0 mt-0.5">
-                              <Sparkles className="w-4 h-4 text-brand-indigo-400" />
+                            <div className="w-8 h-8 rounded-full bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0 mt-0.5">
+                              <Sparkles className="w-4 h-4 text-primary" />
                             </div>
                           )}
 
                           <div
                             className={`max-w-[85%] rounded-2xl p-4 text-xs space-y-2.5 leading-relaxed ${
                               msg.sender === 'user'
-                                ? 'bg-brand-indigo-600 text-white'
-                                : 'bg-surface-subtle border border-surface-border text-slate-200'
+                                ? 'bg-primary text-white'
+                                : 'bg-surface-subtle border border-surface-border text-foreground'
                             }`}
                           >
                             {msg.sender === 'ai' && (
                               <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-surface-border/60 text-[10px]">
-                                <span className="font-semibold text-brand-indigo-300">
+                                <span className="font-semibold text-primary">
                                   Learnova Academic AI Companion
                                 </span>
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1719,7 +1779,7 @@ export default function CourseLectureInterfacePage({
                                     className={`px-1.5 py-0.5 rounded font-mono ${
                                       msg.is_fallback
                                         ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
-                                        : 'bg-brand-indigo-500/15 text-brand-indigo-300 border border-brand-indigo-500/30'
+                                        : 'bg-brand-indigo-500/15 text-primary border border-primary/30'
                                     }`}
                                   >
                                     {msg.is_fallback
@@ -1749,10 +1809,10 @@ export default function CourseLectureInterfacePage({
 
                             {msg.citations && msg.citations.length > 0 && (
                               <div className="pt-2 border-t border-surface-border/40 space-y-1">
-                                <span className="text-[10px] font-mono text-slate-400 uppercase flex items-center gap-1">
-                                  <BookOpen className="w-3 h-3 text-slate-400" /> Literature References:
+                                <span className="text-[10px] font-mono text-muted-foreground uppercase flex items-center gap-1">
+                                  <BookOpen className="w-3 h-3 text-muted-foreground" /> Literature References:
                                 </span>
-                                <ul className="list-disc list-inside text-[10px] text-slate-400 space-y-0.5">
+                                <ul className="list-disc list-inside text-[10px] text-muted-foreground space-y-0.5">
                                   {msg.citations.map((c, i) => (
                                     <li key={i}>{c}</li>
                                   ))}
@@ -1762,7 +1822,7 @@ export default function CourseLectureInterfacePage({
 
                             {msg.follow_up_questions && msg.follow_up_questions.length > 0 && (
                               <div className="pt-2 border-t border-surface-border/40 space-y-1.5">
-                                <span className="text-[10px] font-mono text-brand-indigo-300">
+                                <span className="text-[10px] font-mono text-primary">
                                   Deepen Concept (Quick Prompts):
                                 </span>
                                 <div className="flex flex-wrap gap-1.5">
@@ -1770,7 +1830,7 @@ export default function CourseLectureInterfacePage({
                                     <button
                                       key={idx}
                                       onClick={() => handleSendCompanionQuery(q)}
-                                      className="text-left text-[11px] px-2.5 py-1 rounded bg-surface-elevated hover:bg-brand-indigo-600/20 border border-surface-border hover:border-brand-indigo-500/50 text-slate-300 hover:text-white transition-colors"
+                                      className="text-start text-[11px] px-2.5 py-1 rounded bg-surface-elevated hover:bg-primary/20 border border-surface-border hover:border-primary/50 text-foreground-secondary hover:text-foreground transition-colors"
                                     >
                                       {q}
                                     </button>
@@ -1783,8 +1843,8 @@ export default function CourseLectureInterfacePage({
                       ))}
 
                       {isGeneratingCompanion && (
-                        <div className="flex gap-3 items-center text-xs text-slate-400 pl-2">
-                          <Sparkles className="w-4 h-4 text-brand-indigo-400 animate-spin" />
+                        <div className="flex gap-3 items-center text-xs text-muted-foreground ps-2">
+                          <Sparkles className="w-4 h-4 text-primary animate-spin" />
                           <span>Streaming peer-reviewed conceptual guidance...</span>
                         </div>
                       )}
@@ -1799,7 +1859,7 @@ export default function CourseLectureInterfacePage({
 
                     {/* Chat Input */}
                     <div className="pt-2 border-t border-surface-border/60 space-y-2">
-                      <div className="text-[10px] text-slate-400 flex items-center justify-between">
+                      <div className="text-[10px] text-muted-foreground flex items-center justify-between">
                         <span>
                           Active Context: <strong>{activeLesson?.title || 'Lesson Invariants'}</strong> ({companionLevel} • {companionLanguage.toUpperCase()} • {companionAgeGroup})
                         </span>
@@ -1815,7 +1875,7 @@ export default function CourseLectureInterfacePage({
                           }}
                           disabled={isGeneratingCompanion}
                           placeholder={companionLocaleStrings.askPlaceholder}
-                          className="flex-1 bg-surface-subtle border border-surface-border rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-indigo-500"
+                          className="flex-1 bg-surface-subtle border border-surface-border rounded-lg px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
                         />
                         {isGeneratingCompanion ? (
                           <Button
@@ -1845,10 +1905,10 @@ export default function CourseLectureInterfacePage({
               {activeTab === 'transcript' && (
                 <Card variant="elevated" className="p-5 space-y-3">
                   <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
-                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-brand-indigo-400" /> Interactive Timestamped Transcript
+                    <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-primary" /> {t('courses.transcriptTitle')}
                     </h2>
-                    <span className="text-[10px] text-slate-400">Click timestamp to jump player</span>
+                    <span className="text-[10px] text-muted-foreground">{t('courses.jumpTimestampHint')}</span>
                   </div>
                   {activeLesson?.transcript && activeLesson.transcript.length > 0 ? (
                     <div className="space-y-2 text-xs">
@@ -1864,22 +1924,22 @@ export default function CourseLectureInterfacePage({
                             onClick={() => handleJumpToTimestamp(seg.timestamp_sec)}
                             className={`p-2.5 rounded-xl cursor-pointer transition-all flex items-start gap-3 border ${
                               isActive
-                                ? 'bg-brand-indigo-950/40 border-brand-indigo-500/50 text-white font-medium shadow-sm'
-                                : 'hover:bg-surface-elevated border-transparent text-slate-300'
+                                ? 'bg-blue-50 border-blue-300 text-blue-950 dark:bg-indigo-950/40 dark:border-indigo-500/50 dark:text-foreground font-medium shadow-sm'
+                                : 'hover:bg-surface-elevated border-transparent text-foreground-secondary'
                             }`}
                           >
-                            <span className="font-mono text-brand-indigo-400 font-semibold shrink-0 flex items-center gap-1">
+                            <span className="font-mono text-primary font-semibold shrink-0 flex items-center gap-1" dir="ltr">
                               <Clock className="w-3 h-3" />
                               {seg.label}
                             </span>
-                            <p className="leading-relaxed">{seg.text}</p>
+                            <p dir="auto" className="leading-relaxed">{seg.text}</p>
                           </div>
                         );
                       })}
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-400">
-                      Timestamped transcript will be available shortly for this lecture.
+                    <p className="text-xs text-muted-foreground">
+                      {t('courses.noTranscript')}
                     </p>
                   )}
                 </Card>
@@ -1889,11 +1949,11 @@ export default function CourseLectureInterfacePage({
               {activeTab === 'resources' && (
                 <Card variant="elevated" className="p-5 space-y-4">
                   <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
-                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <FileDown className="w-4 h-4 text-brand-indigo-400" /> Lecture Resources &amp; Downloads
+                    <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                      <FileDown className="w-4 h-4 text-primary" /> {t('courses.resourcesTitle')}
                     </h2>
-                    <span className="text-xs text-slate-400 font-mono">
-                      {activeLesson?.resources?.length || 0} Assets
+                    <span className="text-xs text-muted-foreground font-mono">
+                      {t('courses.assetsCount', { count: activeLesson?.resources?.length || 0 })}
                     </span>
                   </div>
 
@@ -1905,30 +1965,30 @@ export default function CourseLectureInterfacePage({
                           href={res.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="p-3 rounded-xl bg-surface-subtle hover:bg-surface-elevated border border-surface-border hover:border-brand-indigo-500/50 transition-all flex items-center justify-between group"
+                          className="p-3 rounded-xl bg-surface-subtle hover:bg-surface-elevated border border-surface-border hover:border-primary/50 transition-all flex items-center justify-between group"
                         >
-                          <div className="space-y-1 min-w-0 pr-2">
+                          <div className="space-y-1 min-w-0 pe-2">
                             <div className="flex items-center gap-2">
                               <Badge variant="tier" className="text-[9px] uppercase">
                                 {res.type}
                               </Badge>
                               {res.size_bytes && (
-                                <span className="text-[10px] font-mono text-slate-400">
+                                <span className="text-[10px] font-mono text-muted-foreground" dir="ltr">
                                   {(res.size_bytes / 1024).toFixed(1)} KB
                                 </span>
                               )}
                             </div>
-                            <h3 className="text-xs font-semibold text-white group-hover:text-brand-indigo-300 truncate">
+                            <h3 dir="auto" className="text-xs font-semibold text-foreground group-hover:text-primary truncate">
                               {res.title}
                             </h3>
                           </div>
-                          <Download className="w-4 h-4 text-slate-400 group-hover:text-white shrink-0" />
+                          <Download className="w-4 h-4 text-muted-foreground group-hover:text-foreground shrink-0" />
                         </a>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-400 py-4 text-center">
-                      No external resources or slides attached to this lecture.
+                    <p className="text-xs text-muted-foreground py-4 text-center">
+                      {t('courses.noResources')}
                     </p>
                   )}
                 </Card>
@@ -1937,16 +1997,27 @@ export default function CourseLectureInterfacePage({
               {/* Tab 5: Q&A */}
               {activeTab === 'qa' && (
                 <Card variant="elevated" className="p-5 space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-surface-border/60">
-                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <MessageSquare className="w-4 h-4 text-brand-indigo-400" /> Discussion &amp; Clarifications
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-border">
+                    <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                      <MessageSquare className="w-4 h-4 text-primary" /> {t('courses.qaTitle')}
                     </h2>
-                    <Button size="sm" variant="secondary">
-                      Ask Question
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setActiveTab('companion')}
+                      >
+                        {t('courses.askAiTutorBtn')}
+                      </Button>
+                      <Link href={`/explore?compose=1`}>
+                        <Button size="sm" variant="primary">
+                          {t('courses.askCommunityBtn')}
+                        </Button>
+                      </Link>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-400">
-                    Join peer researchers and students discussing {activeLesson?.title || 'this course'}.
+                  <p dir="auto" className="text-xs text-muted-foreground leading-relaxed">
+                    {activeLesson?.title || course.title}
                   </p>
                 </Card>
               )}
@@ -1957,17 +2028,17 @@ export default function CourseLectureInterfacePage({
           <div className="space-y-4">
             <Card variant="elevated" className="p-5 space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-surface-border/60">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <BookOpen className="w-4 h-4 text-brand-indigo-400" /> Course Syllabus
+                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-primary" /> {t('courses.syllabusTitle')}
                 </h3>
-                <span className="text-xs font-mono text-slate-400">
-                  {completedLessonsCount}/{totalLessonsCount} Done
+                <span className="text-xs font-mono text-muted-foreground">
+                  {t('courses.doneProgress', { completed: completedLessonsCount, total: totalLessonsCount })}
                 </span>
               </div>
 
               {modules.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4 text-center">
-                  Curriculum modules are being finalized for this track.
+                <p className="text-xs text-muted-foreground py-4 text-center">
+                  {t('courses.noModules')}
                 </p>
               ) : (
                 <Accordion className="space-y-3">
@@ -1994,15 +2065,15 @@ export default function CourseLectureInterfacePage({
                                 onClick={() => setActiveLessonId(lesson.id)}
                                 className={`p-2.5 rounded-xl cursor-pointer transition-all flex items-center justify-between text-xs ${
                                   isCurrent
-                                    ? 'bg-brand-indigo-600/20 border border-brand-indigo-500/50 text-white font-medium'
-                                    : 'hover:bg-surface-elevated/70 text-slate-300'
+                                    ? 'bg-blue-50 border border-blue-300 text-blue-950 dark:bg-indigo-600/20 dark:border-indigo-500/50 dark:text-foreground font-medium'
+                                    : 'hover:bg-surface-elevated/70 text-foreground-secondary'
                                 }`}
                               >
-                                <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                                <div className="flex items-center gap-2.5 min-w-0 pe-2">
                                   {isEnrolled ? (
                                     <button
                                       type="button"
-                                      aria-label={isDone ? 'Mark lesson incomplete' : 'Mark lesson complete'}
+                                      aria-label={isDone ? t('courses.completed') : t('courses.markComplete')}
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         handleToggleLessonComplete(lesson.id);
@@ -2013,21 +2084,21 @@ export default function CourseLectureInterfacePage({
                                         className={`w-4 h-4 ${
                                           isDone
                                             ? 'text-emerald-400 fill-emerald-400/20'
-                                            : 'text-slate-600 hover:text-slate-400'
+                                            : 'text-muted-foreground hover:text-muted-foreground'
                                         }`}
                                       />
                                     </button>
                                   ) : isLocked ? (
-                                    <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                    <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                                   ) : (
-                                    <span className="text-[9px] font-bold text-emerald-400 bg-emerald-950/60 px-1 rounded border border-emerald-500/30">
-                                      Free
+                                    <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/60 px-1 rounded border border-emerald-200 dark:border-emerald-500/30">
+                                      {t('courses.freeLabel')}
                                     </span>
                                   )}
-                                  <span className="truncate">{lesson.title}</span>
+                                  <span dir="auto" className="truncate">{lesson.title}</span>
                                 </div>
-                                <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                                  {lesson.duration_minutes ? `${lesson.duration_minutes}m` : 'Lecture'}
+                                <span className="font-mono text-[10px] text-muted-foreground shrink-0">
+                                  {lesson.duration_minutes ? `${lesson.duration_minutes}m` : t('courses.lessons')}
                                 </span>
                               </div>
                             );
@@ -2045,19 +2116,19 @@ export default function CourseLectureInterfacePage({
                   <Button
                     size="sm"
                     variant="ghost"
-                    leftIcon={<ChevronLeft className="w-4 h-4" />}
+                    leftIcon={<ChevronLeft className="w-4 h-4 rtl:rotate-180" />}
                     disabled={allLessons.findIndex((l) => l.id === activeLessonId) <= 0}
                     onClick={() => {
                       const idx = allLessons.findIndex((l) => l.id === activeLessonId);
                       if (idx > 0) setActiveLessonId(allLessons[idx - 1].id);
                     }}
                   >
-                    Previous
+                    {t('courses.previous')}
                   </Button>
                   <Button
                     size="sm"
                     variant="primary"
-                    rightIcon={<ChevronRight className="w-4 h-4" />}
+                    rightIcon={<ChevronRight className="w-4 h-4 rtl:rotate-180" />}
                     disabled={
                       allLessons.findIndex((l) => l.id === activeLessonId) >= allLessons.length - 1
                     }
@@ -2068,7 +2139,7 @@ export default function CourseLectureInterfacePage({
                       }
                     }}
                   >
-                    Next Lesson
+                    {t('courses.nextLesson')}
                   </Button>
                 </div>
               )}
@@ -2081,13 +2152,13 @@ export default function CourseLectureInterfacePage({
           <Dialog
             isOpen={isCheckoutModalOpen}
             onClose={() => setIsCheckoutModalOpen(false)}
-            title="Unlock Premium Course Track"
-            description="Complete checkout to gain lifetime access to video lectures, verified code labs, and certification."
+            title={t('courses.unlockModalTitle')}
+            description={t('courses.unlockModalDesc')}
             maxWidth="md"
           >
             <div className="space-y-5 pt-2">
               {checkoutError && (
-                <div className="p-3 bg-red-950/40 border border-red-500/30 text-red-300 text-xs rounded-xl flex items-center gap-2">
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-500/30 dark:text-rose-300 text-xs rounded-xl flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{checkoutError}</span>
                 </div>
@@ -2096,25 +2167,25 @@ export default function CourseLectureInterfacePage({
               {/* Course Order Summary */}
               <div className="p-4 rounded-xl bg-surface-subtle border border-surface-border space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Course Track</span>
-                  <span className="font-semibold text-white truncate max-w-[240px]">{course.title}</span>
+                  <span className="text-muted-foreground">{t('courses.courseTrackLabel')}</span>
+                  <span dir="auto" className="font-semibold text-foreground truncate max-w-[240px]">{course.title}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Access Level</span>
-                  <span className="font-mono text-amber-400">Lifetime Premium Access</span>
+                  <span className="text-muted-foreground">{t('courses.accessLevelLabel')}</span>
+                  <span className="font-mono text-amber-400">{t('courses.lifetimeAccess')}</span>
                 </div>
                 <div className="pt-2 border-t border-surface-border flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-300">Total Due</span>
-                  <span className="text-lg font-bold text-white font-mono">
-                    ${((course.price_cents || 0) / 100).toFixed(2)} USD
+                  <span className="text-xs font-medium text-foreground-secondary">{t('courses.totalDue')}</span>
+                  <span className="text-lg font-bold text-foreground font-mono" dir="ltr">
+                    {formatMonetaryAmount(course.price_cents || 0, 'USD', language)} USD
                   </span>
                 </div>
               </div>
 
               {/* Payment Provider Selection */}
               <div className="space-y-2">
-                <label className="block text-xs font-medium text-slate-300">
-                  Select Secure Payment Provider
+                <label className="block text-xs font-medium text-foreground-secondary">
+                  {t('courses.selectProvider')}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   <button
@@ -2122,12 +2193,12 @@ export default function CourseLectureInterfacePage({
                     onClick={() => setSelectedProvider('STRIPE')}
                     className={`p-3 rounded-xl border text-center transition-all ${
                       selectedProvider === 'STRIPE'
-                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
-                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
+                        ? 'bg-blue-50 border-blue-400 text-blue-950 dark:bg-indigo-600/20 dark:border-indigo-500 dark:text-foreground font-semibold'
+                        : 'bg-surface-subtle border-surface-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <div className="text-xs font-bold">Stripe</div>
-                    <div className="text-[10px] text-slate-400">Cards & Apple Pay</div>
+                    <div className="text-[10px] text-muted-foreground">Cards &amp; Apple Pay</div>
                   </button>
 
                   <button
@@ -2135,12 +2206,12 @@ export default function CourseLectureInterfacePage({
                     onClick={() => setSelectedProvider('LEMON_SQUEEZY')}
                     className={`p-3 rounded-xl border text-center transition-all ${
                       selectedProvider === 'LEMON_SQUEEZY'
-                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
-                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
+                        ? 'bg-blue-50 border-blue-400 text-blue-950 dark:bg-indigo-600/20 dark:border-indigo-500 dark:text-foreground font-semibold'
+                        : 'bg-surface-subtle border-surface-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <div className="text-xs font-bold">Lemon Squeezy</div>
-                    <div className="text-[10px] text-slate-400">Global Tax Compliant</div>
+                    <div className="text-[10px] text-muted-foreground">Global Tax Compliant</div>
                   </button>
 
                   <button
@@ -2148,21 +2219,21 @@ export default function CourseLectureInterfacePage({
                     onClick={() => setSelectedProvider('RAZORPAY')}
                     className={`p-3 rounded-xl border text-center transition-all ${
                       selectedProvider === 'RAZORPAY'
-                        ? 'bg-brand-indigo-600/20 border-brand-indigo-500 text-white font-semibold'
-                        : 'bg-surface-subtle border-surface-border text-slate-400 hover:text-white'
+                        ? 'bg-blue-50 border-blue-400 text-blue-950 dark:bg-indigo-600/20 dark:border-indigo-500 dark:text-foreground font-semibold'
+                        : 'bg-surface-subtle border-surface-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <div className="text-xs font-bold">Razorpay</div>
-                    <div className="text-[10px] text-slate-400">UPI, NetBanking & Cards</div>
+                    <div className="text-[10px] text-muted-foreground">UPI, NetBanking &amp; Cards</div>
                   </button>
                 </div>
               </div>
 
               {/* Security Notice */}
-              <div className="p-3 bg-surface-elevated/40 border border-surface-border rounded-xl text-[11px] text-slate-400 flex items-start gap-2">
+              <div className="p-3 bg-surface-elevated/40 border border-surface-border rounded-xl text-[11px] text-muted-foreground flex items-start gap-2">
                 <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
-                  Payments are encrypted end-to-end. You will be redirected to the provider&apos;s verified checkout gateway.
+                  {t('courses.encryptedCheckoutNote')}
                 </span>
               </div>
 
@@ -2174,7 +2245,7 @@ export default function CourseLectureInterfacePage({
                   disabled={isCreatingCheckout}
                   onClick={() => setIsCheckoutModalOpen(false)}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
                 <Button
                   type="button"
@@ -2183,7 +2254,9 @@ export default function CourseLectureInterfacePage({
                   isLoading={isCreatingCheckout}
                   onClick={handleInitiateCourseCheckout}
                 >
-                  Proceed to Checkout (${((course.price_cents || 0) / 100).toFixed(2)})
+                  {t('courses.proceedToCheckout', {
+                    price: formatMonetaryAmount(course.price_cents || 0, 'USD', language),
+                  })}
                 </Button>
               </div>
             </div>

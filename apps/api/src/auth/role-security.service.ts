@@ -1,19 +1,22 @@
 import { Injectable, ForbiddenException } from '@nestjs/common';
-import { UserRole, isPrivilegedRole, canUserSelfAssignRole } from '@platform/types';
+import { UserRole, isPrivilegedRole, isFounderRole, canUserSelfAssignRole } from '@platform/types';
 
 @Injectable()
 export class RoleSecurityService {
   /**
    * Enforces server-side zero-trust role assignment validation.
-   * Prevents client-side self-assignment of privileged roles.
-   *
-   * @param targetRole The role requested in the payload
-   * @param isServiceOrAdmin Whether the actor has verified administrative / service-role credentials
-   * @throws ForbiddenException if unprivileged user attempts to assign a privileged role
+   * Prevents client-side self-assignment of privileged roles AND blocks
+   * even ordinary administrators from assigning the exclusive FOUNDER role.
    */
   assertCanAssignRole(targetRole: UserRole | string, isServiceOrAdmin = false): void {
+    if (isFounderRole(targetRole)) {
+      throw new ForbiddenException(
+        'Exclusive FOUNDER role cannot be assigned through public registration, profile updates, or standard administrative endpoints.'
+      );
+    }
+
     if (isServiceOrAdmin) {
-      return; // Administrative escalation allowed via verified admin / service-role routines
+      return; // Administrative escalation allowed for non-FOUNDER roles via verified admin / service-role routines
     }
 
     if (isPrivilegedRole(targetRole)) {

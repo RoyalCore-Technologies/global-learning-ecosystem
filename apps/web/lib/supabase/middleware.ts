@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { getSupabasePublicConfig } from './config';
 
 /**
  * Updates the user's session by refreshing expired tokens using cookies,
@@ -16,8 +17,7 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const publicConfig = getSupabasePublicConfig();
   const isProduction = process.env.NODE_ENV === 'production';
 
   const { pathname, search } = request.nextUrl;
@@ -51,22 +51,19 @@ export async function updateSession(request: NextRequest) {
     '/notifications',
     '/bookmarks',
     '/admin',
+    '/founder',
     '/guardian',
     '/settings',
     '/profile/edit',
     '/profile/safety',
+    '/communities/create',
   ];
   const isProtectedRoute = protectedRoutes.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );
 
   // Fail-Closed: If Supabase configuration is missing or invalid, NEVER allow protected routes through
-  if (
-    !supabaseUrl ||
-    !supabaseAnonKey ||
-    supabaseUrl.includes('placeholder') ||
-    supabaseAnonKey.includes('placeholder')
-  ) {
+  if (!publicConfig) {
     if (isProtectedRoute) {
       if (isProduction) {
         // Return 503 Service Unavailable with JSON payload to fail closed and avoid redirect loops
@@ -97,7 +94,7 @@ export async function updateSession(request: NextRequest) {
   }
 
   // 2. Active Session Refresh & Authentication Verification
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+  const supabase = createServerClient(publicConfig.url, publicConfig.anonKey, {
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -128,8 +125,8 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // Auth routes: authenticated users visiting login/register should be redirected to dashboard
-  const authRoutes = ['/auth/login', '/auth/register'];
+  // Auth routes: authenticated users visiting login/register/forgot-password should be redirected to dashboard
+  const authRoutes = ['/auth/login', '/auth/register', '/auth/forgot-password'];
   const isAuthRoute = authRoutes.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );

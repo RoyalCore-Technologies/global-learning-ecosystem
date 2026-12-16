@@ -1,5 +1,10 @@
 import { apiClient } from './api-client';
 import { formatCurrency } from './i18n/formatters';
+import {
+  fromMinorUnits,
+  getCurrencyDecimals,
+  isValidCurrencyCode,
+} from '@platform/types';
 import type {
   CheckoutSessionRequest,
   CheckoutSessionResponse,
@@ -10,17 +15,37 @@ import type {
 } from '@platform/types';
 
 /**
- * Formats monetary cents into a localized currency string using canonical locale.
- * Preserves the explicit currency code without deriving currency from language.
+ * Formats integer minor units (e.g. USD cents, JPY yen, BHD fils) into a
+ * localized currency string using ISO 4217 decimal precision.
+ * Preserves the explicit currency code and sign without deriving currency from language
+ * and without performing speculative FX conversions.
  */
 export function formatMonetaryAmount(
-  amountCents: number,
+  amountMinorUnits: number,
   currency: string = 'USD',
   language: SupportedLanguage = 'en'
 ): string {
-  return formatCurrency(amountCents / 100, currency, language, {
+  const safeCurrency = (currency || 'USD').trim().toUpperCase();
+  if (typeof amountMinorUnits !== 'number' || !Number.isFinite(amountMinorUnits)) {
+    return formatCurrency(0, safeCurrency, language);
+  }
+
+  const sign = amountMinorUnits < 0 ? -1 : 1;
+  const absMinor = Math.round(Math.abs(amountMinorUnits));
+
+  let decimalAmount: number;
+  let maxDigits = 2;
+
+  if (isValidCurrencyCode(safeCurrency)) {
+    decimalAmount = sign * fromMinorUnits(absMinor, safeCurrency);
+    maxDigits = getCurrencyDecimals(safeCurrency);
+  } else {
+    decimalAmount = (sign * absMinor) / 100;
+  }
+
+  return formatCurrency(decimalAmount, safeCurrency, language, {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: maxDigits,
   });
 }
 
