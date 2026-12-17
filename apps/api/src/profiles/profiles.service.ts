@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { SafetyPolicyService } from '../safety/safety-policy.service.js';
+import { normalizePagination } from '../common/pagination.util.js';
 import type { UpdateProfileDto } from './dto/update-profile.dto.js';
 import type { Profile } from '@platform/types';
 
@@ -253,8 +254,7 @@ export class ProfilesService {
       }
     }
 
-    const from = (page - 1) * limit;
-    const to = from + limit - 1;
+    const { page: safePage, limit: safeLimit, from, to } = normalizePagination(page, limit, 20, 50);
 
     const { data: followRecords, count, error } = await client
       .from('follows')
@@ -276,8 +276,8 @@ export class ProfilesService {
     return {
       data: profiles,
       total: count || 0,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 
@@ -316,8 +316,7 @@ export class ProfilesService {
       }
     }
 
-    const from = (page - 1) * limit;
-    const to = from + limit - 1;
+    const { page: safePage, limit: safeLimit, from, to } = normalizePagination(page, limit, 20, 50);
 
     const { data: followingRecords, count, error } = await client
       .from('follows')
@@ -339,8 +338,8 @@ export class ProfilesService {
     return {
       data: profiles,
       total: count || 0,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 }

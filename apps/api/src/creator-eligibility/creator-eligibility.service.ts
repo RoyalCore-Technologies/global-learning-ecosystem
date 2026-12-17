@@ -415,11 +415,21 @@ export class CreatorEligibilityService {
       .maybeSingle();
 
     if (updateErr) {
+      await db
+        .from('creator_verification_requests')
+        .delete()
+        .eq('user_id', userId)
+        .eq('status', 'PENDING');
       this.logger.error(`Failed to submit creator verification request: ${updateErr.message}`);
       throw new InternalServerErrorException('Failed to submit creator verification request.');
     }
 
     if (!updatedRow) {
+      await db
+        .from('creator_verification_requests')
+        .delete()
+        .eq('user_id', userId)
+        .eq('status', 'PENDING');
       throw new ForbiddenException(
         'Creator verification request could not be applied due to concurrent account state restrictions.'
       );

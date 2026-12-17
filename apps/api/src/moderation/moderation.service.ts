@@ -8,6 +8,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { normalizePagination } from '../common/pagination.util.js';
 import type { CreateReportDto } from './dto/create-report.dto.js';
 import type { ResolveReportDto } from './dto/resolve-report.dto.js';
 import type { AppealStatus, Report, ReportCategory, ReportStatus, SafetyReportSeverity } from '@platform/types';
@@ -360,8 +361,7 @@ export class ModerationService {
     isChildSafetyOfficer?: boolean
   ): Promise<{ data: Report[]; total: number; page: number; limit: number }> {
     const client = this.databaseService.getClient();
-    const from = (page - 1) * limit;
-    const to = from + limit - 1;
+    const { page: safePage, limit: safeLimit, from, to } = normalizePagination(page, limit, 20, 50);
 
     let query = client
       .from('reports')
@@ -410,8 +410,8 @@ export class ModerationService {
         this.sanitizeReportForViewer(r, { viewerId: callerId, isChildSafetyOfficer })
       ),
       total: count || 0,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
     };
   }
 

@@ -310,5 +310,39 @@ describe('Phase I Workstream A: External Service Adapters', () => {
       expect(fetchSpy).toHaveBeenCalledTimes(2);
       expect(createMalwareScannerProvider({})).toBeInstanceOf(LocalMockMalwareScannerAdapter);
     });
+
+    it('fails closed to SCAN_ERROR on malformed HTTP 200 verdict and handles Telemetry/Resend failures', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'UNKNOWN_VERDICT' }), { status: 200 })
+      );
+      const httpScanner = new HttpMalwareScannerAdapter('https://scanner.learnova.internal', 100);
+      const malformed = await httpScanner.scanObject({
+        bucketName: 'learnova-staging-courses',
+        objectKey: 'user-2/weird.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 512,
+      });
+      expect(malformed.status).toBe('SCAN_ERROR');
+
+      vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('network down'));
+      const telemetry = new SentryTelemetryAdapter('https://abc123@o111.ingest.sentry.io/999', 'staging');
+      const telRes = await telemetry.captureEvent({
+        message: 'Failure test',
+        level: 'error',
+        environment: 'staging',
+      });
+      expect(telRes.dispatched).toBe(false);
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response('Bad Request', { status: 400 })
+      );
+      const resend = new ResendEmailAdapter('re_test_valid_1234', 'noreply@learnova.edu');
+      const emailRes = await resend.sendEmail({
+        to: 'student@example.com',
+        subject: 'Test',
+        html: '<p>Hi</p>',
+      });
+      expect(emailRes.status).toBe('FAILED');
+    });
   });
 });

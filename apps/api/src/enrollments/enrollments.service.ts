@@ -1,12 +1,14 @@
 import {
   Injectable,
   NotFoundException,
+  BadRequestException,
   ForbiddenException,
   InternalServerErrorException,
   HttpException,
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { DatabaseService } from '../database/database.service.js';
 import { MonetizationService } from '../monetization/monetization.service.js';
 import type { EnrollmentQueryDto } from './dto/enrollment-query.dto.js';
@@ -438,6 +440,125 @@ export class EnrollmentsService {
       progress_percentage: enrollment.progress_percentage ?? computedPercentage,
       completed_lesson_ids: completedLessonIds,
       modules: moduleSummaries,
+    };
+  }
+
+  private getCertificateSigningKey(): string {
+    const configured =
+      process.env.CERTIFICATE_SIGNING_SECRET?.trim() ||
+      process.env.SUPABASE_JWT_SECRET?.trim();
+    if (configured && configured.length >= 16 && !/placeholder|sanitized/i.test(configured)) {
+      return configured;
+    }
+    if (process.env.NODE_ENV === 'production') {
+      throw new InternalServerErrorException(
+        'Certificate signing secret is not configured in this environment.'
+      );
+    }
+    return 'learnova-local-dev-certificate-signing-key';
+  }
+
+  private computeCertificateCode(
+    enrollmentId: string,
+    userId: string,
+    courseId: string
+  ): string {
+    const hmac = crypto
+      .createHmac('sha256', this.getCertificateSigningKey())
+      .update(`${enrollmentId}:${userId}:${courseId}`)
+      .digest('hex')
+      .slice(0, 12)
+      .toUpperCase();
+    return `LNVA-${courseId.slice(0, 8).toUpperCase()}-${hmac}`;
+  }
+
+  /**
+   * Issues or retrieves an idempotent completion certificate for a 100%-completed enrollment.
+   */
+  async getOrIssueCertificate(userId: string, courseIdOrSlug: string) {
+    const progress = await this.getCourseProgress(userId, courseIdOrSlug);
+
+    if (!progress.is_completed && progress.progress_percentage < 100) {
+      throw new ForbiddenException(
+        'Course must be 100% completed before a certificate can be issued.'
+      );
+    }
+
+    const client = this.databaseService.getClient();
+    const { data: profile } = await client
+      .from('profiles')
+      .select('display_name, username')
+      .eq('id', userId)
+      .maybeSingle();
+
+    const recipientName =
+      profile?.display_name || profile?.username || 'Learnova Learner';
+    const verificationCode = this.computeCertificateCode(
+      progress.enrollment_id,
+      userId,
+      progress.course_id
+    );
+
+    return {
+      id: `cert_${progress.enrollment_id}`,
+      enrollment_id: progress.enrollment_id,
+      user_id: userId,
+      course_id: progress.course_id,
+      course_title: progress.course_title,
+      recipient_name: recipientName,
+      issued_at: progress.completed_at || new Date().toISOString(),
+      verification_code: verificationCode,
+    };
+  }
+
+  /**
+   * Verifies a certificate verification code against the authoritative enrollment record.
+   */
+  async verifyCertificate(code: string, enrollmentId: string) {
+    const trimmedCode = code?.trim().toUpperCase();
+    const trimmedEnrollmentId = enrollmentId?.trim();
+    if (!trimmedCode || !trimmedEnrollmentId) {
+      throw new BadRequestException('Both code and enrollmentId are required.');
+    }
+
+    const admin = this.databaseService.getAdminClient();
+    const { data: enrollment, error } = await admin
+      .from('course_enrollments')
+      .select('id, user_id, course_id, progress_percentage, completed_at, course:course_id(title)')
+      .eq('id', trimmedEnrollmentId)
+      .maybeSingle();
+
+    if (error || !enrollment) {
+      throw new NotFoundException('Certificate enrollment record not found.');
+    }
+
+    if ((enrollment.progress_percentage ?? 0) < 100 && !enrollment.completed_at) {
+      throw new ForbiddenException('Enrollment has not met completion requirements.');
+    }
+
+    const expectedCode = this.computeCertificateCode(
+      enrollment.id,
+      enrollment.user_id,
+      enrollment.course_id
+    );
+
+    const a = Buffer.from(trimmedCode, 'utf8');
+    const b = Buffer.from(expectedCode, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      throw new ForbiddenException('Certificate verification code is invalid.');
+    }
+
+    const courseObj = Array.isArray(enrollment.course)
+      ? enrollment.course[0]
+      : enrollment.course;
+
+    return {
+      valid: true,
+      enrollment_id: enrollment.id,
+      course_id: enrollment.course_id,
+      course_title: (courseObj as { title?: string } | null)?.title || 'Learnova Course',
+      issued_at: enrollment.completed_at,
+      verification_code: expectedCode,
     };
   }
 }

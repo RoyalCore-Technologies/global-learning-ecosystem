@@ -145,4 +145,33 @@ describe('DistributedThrottlerStorage & Redis Validation', () => {
     expect(ok.isValid).toBe(true);
     expect(ok.mode).toBe('upstash-rest');
   });
+
+  it('sets isBlocked when blockDuration > 0 and fails closed on malformed Redis REST payload', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ result: [3, 60000, 1, 30000] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ result: 'unexpected-non-array' }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const storage = new DistributedThrottlerStorage({
+      upstashRestUrl: 'https://redis.upstash.io',
+      upstashRestToken: 'real-looking-token-1234',
+      failClosed: true,
+    });
+
+    const blocked = await storage.increment('key-block', 60000, 2, 30000, 'default');
+    expect(blocked.totalHits).toBe(3);
+    expect(blocked.isBlocked).toBe(true);
+    expect(blocked.timeToBlockExpire).toBe(30);
+
+    await expect(storage.increment('key-malformed', 60000, 2, 0, 'default')).rejects.toThrow(
+      /rate limit/i
+    );
+  });
 });

@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Param,
+  Query,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -64,6 +65,42 @@ export class EnrollmentsController {
     return {
       success: true,
       data: progressSummary,
+    };
+  }
+
+  @Get('certificates/verify')
+  @ApiOperation({ summary: 'Verify a course completion certificate against authoritative enrollment state' })
+  @ApiResponse({ status: 200, description: 'Certificate verified' })
+  @ApiResponse({ status: 403, description: 'Invalid certificate or incomplete enrollment' })
+  @ApiResponse({ status: 404, description: 'Certificate record not found' })
+  async verifyCertificate(
+    @Query('code') code: string,
+    @Query('enrollmentId') enrollmentId: string
+  ) {
+    const result = await this.enrollmentsService.verifyCertificate(code, enrollmentId);
+    return {
+      success: true,
+      data: result,
+    };
+  }
+
+  @Get(':id/certificate')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Issue or retrieve completion certificate for a 100% completed course' })
+  @ApiResponse({ status: 200, description: 'Certificate issued or retrieved' })
+  @ApiResponse({ status: 403, description: 'Course not yet 100% completed' })
+  async getCourseCertificate(
+    @Param('id') courseIdOrSlug: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    const certificate = await this.enrollmentsService.getOrIssueCertificate(
+      user.id,
+      courseIdOrSlug
+    );
+    return {
+      success: true,
+      data: certificate,
     };
   }
 }

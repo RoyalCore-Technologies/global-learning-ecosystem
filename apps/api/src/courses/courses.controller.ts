@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { CoursesService } from './courses.service.js';
+import { CodeSandboxService } from './code-sandbox.service.js';
+import { EvaluateCodeLabDto } from './dto/evaluate-code-lab.dto.js';
 import { CourseQueryDto } from './dto/course-query.dto.js';
 import { CreateCourseDto } from './dto/create-course.dto.js';
 import { UpdateCourseDto } from './dto/update-course.dto.js';
@@ -28,7 +30,10 @@ import { UserRole } from '@platform/types';
 @ApiTags('Courses & Learning Syllabi')
 @Controller('courses')
 export class CoursesController {
-  constructor(private readonly coursesService: CoursesService) {}
+  constructor(
+    private readonly coursesService: CoursesService,
+    private readonly codeSandboxService: CodeSandboxService
+  ) {}
 
   @Get()
   @UseGuards(OptionalJwtAuthGuard)
@@ -46,6 +51,16 @@ export class CoursesController {
     return {
       success: true,
       ...result,
+    };
+  }
+
+  @Get('code-lab/health')
+  @ApiOperation({ summary: 'Check isolated Code Lab sandbox runner configuration status' })
+  @ApiResponse({ status: 200, description: 'Code Lab sandbox status returned' })
+  getCodeLabHealth() {
+    return {
+      success: true,
+      data: this.codeSandboxService.healthCheck(),
     };
   }
 
@@ -169,6 +184,29 @@ export class CoursesController {
       success: true,
       data: lesson,
       message: 'Lesson created successfully.',
+    };
+  }
+
+  @Post('lessons/:lessonId/code-lab/evaluate')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Submit Code Lab code to isolated execution sandbox (fail-closed if unprovisioned)' })
+  @ApiResponse({ status: 200, description: 'Sandbox evaluation result returned' })
+  async evaluateCodeLab(
+    @Param('lessonId') lessonId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: EvaluateCodeLabDto
+  ) {
+    const result = await this.codeSandboxService.evaluate({
+      lessonId,
+      userId: user.id,
+      language: dto.language,
+      code: dto.code,
+    });
+    return {
+      success: result.status !== 'SANDBOX_UNAVAILABLE',
+      data: result,
     };
   }
 }

@@ -105,8 +105,44 @@ export class MessagesService {
       throw new InternalServerErrorException('Failed to retrieve conversations.');
     }
 
+    const rows = data || [];
+    const convIds = rows
+      .map((r: any) => r.conversation_id || r.conversation?.id)
+      .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+
+    const latestByConv = new Map<string, { content: string; created_at: string }>();
+    if (convIds.length > 0) {
+      try {
+        const msgQuery = client
+          .from('messages')
+          .select('conversation_id, content, created_at')
+          .in('conversation_id', convIds)
+          .order('created_at', { ascending: false })
+          .limit(Math.min(200, convIds.length * 3));
+        const { data: recentMsgs } = await msgQuery;
+        if (Array.isArray(recentMsgs)) {
+          for (const m of recentMsgs as Array<{ conversation_id: string; content: string; created_at: string }>) {
+            if (!latestByConv.has(m.conversation_id)) {
+              latestByConv.set(m.conversation_id, {
+                content: m.content,
+                created_at: m.created_at,
+              });
+            }
+          }
+        }
+      } catch {
+        // Non-blocking preview enrichment
+      }
+    }
+
+    const enriched = rows.map((r: any) => {
+      const cid = r.conversation_id || r.conversation?.id;
+      const last = cid ? latestByConv.get(cid) : undefined;
+      return last ? { ...r, last_message: last } : r;
+    });
+
     return {
-      data: data || [],
+      data: enriched,
       total: count || 0,
       page: safePage,
       limit: safeLimit,
@@ -165,8 +201,44 @@ export class MessagesService {
       throw new InternalServerErrorException('Failed to retrieve messages.');
     }
 
+    const rows = data || [];
+    const convIds = rows
+      .map((r: any) => r.conversation_id || r.conversation?.id)
+      .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+
+    const latestByConv = new Map<string, { content: string; created_at: string }>();
+    if (convIds.length > 0) {
+      try {
+        const msgQuery = client
+          .from('messages')
+          .select('conversation_id, content, created_at')
+          .in('conversation_id', convIds)
+          .order('created_at', { ascending: false })
+          .limit(Math.min(200, convIds.length * 3));
+        const { data: recentMsgs } = await msgQuery;
+        if (Array.isArray(recentMsgs)) {
+          for (const m of recentMsgs as Array<{ conversation_id: string; content: string; created_at: string }>) {
+            if (!latestByConv.has(m.conversation_id)) {
+              latestByConv.set(m.conversation_id, {
+                content: m.content,
+                created_at: m.created_at,
+              });
+            }
+          }
+        }
+      } catch {
+        // Non-blocking preview enrichment
+      }
+    }
+
+    const enriched = rows.map((r: any) => {
+      const cid = r.conversation_id || r.conversation?.id;
+      const last = cid ? latestByConv.get(cid) : undefined;
+      return last ? { ...r, last_message: last } : r;
+    });
+
     return {
-      data: data || [],
+      data: enriched,
       total: count || 0,
       page: safePage,
       limit: safeLimit,
