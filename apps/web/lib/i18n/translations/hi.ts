@@ -23,6 +23,7 @@ export const hi: TranslationDictionary = {
     offline: 'ऑफ़लाइन',
     verified: 'सत्यापित',
     retryRequest: 'पुनः अनुरोध करें',
+    active: 'सक्रिय',
   },
   nav: {
     dashboard: 'डैशबोर्ड',
@@ -379,6 +380,9 @@ export const hi: TranslationDictionary = {
     sendAria: 'संदेश भेजें',
     emptyState: 'संदेश देखने के लिए कोई वार्तालाप चुनें।',
     minorPrivacyPreviewNote: 'नाबालिग वार्तालापों पर सूचना पूर्वावलोकन छिपाए जाते हैं।',
+    studyGroup: 'अध्ययन समूह',
+    directMessage: 'सीधा संदेश',
+    noMessagesYet: 'अभी तक कोई संदेश नहीं',
   },
   notifications: {
     title: 'सूचनाएं और अलर्ट',

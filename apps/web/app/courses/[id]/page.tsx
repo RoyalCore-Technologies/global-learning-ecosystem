@@ -117,6 +117,21 @@ export default function CourseLectureInterfacePage({
   const [isTogglingProgress, setIsTogglingProgress] = useState(false);
   const [userCode, setUserCode] = useState<string>('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [isRunningSandbox, setIsRunningSandbox] = useState(false);
+  const [sandboxOutput, setSandboxOutput] = useState<{
+    status: string;
+    passed: boolean;
+    stdout: string;
+    stderr: string;
+    isolatedRunner: boolean;
+  } | null>(null);
+  const [certificateData, setCertificateData] = useState<{
+    verification_code: string;
+    recipient_name: string;
+    issued_at: string;
+  } | null>(null);
+  const [isLoadingCert, setIsLoadingCert] = useState(false);
+  const [certError, setCertError] = useState<string | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
 
   // Companion & Adaptive Learning State
@@ -206,6 +221,63 @@ export default function CourseLectureInterfacePage({
   useEffect(() => {
     fetchCourseData();
   }, [fetchCourseData]);
+
+  const handleFetchCertificate = async () => {
+    if (!course) return;
+    setIsLoadingCert(true);
+    setCertError(null);
+    try {
+      const res = await apiClient<{
+        verification_code: string;
+        recipient_name: string;
+        issued_at: string;
+      }>(`courses/${course.id}/certificate`);
+      if (res.success && res.data) {
+        setCertificateData(res.data);
+      } else {
+        setCertError('Unable to issue certificate.');
+      }
+    } catch (err) {
+      setCertError(err instanceof Error ? err.message : 'Unable to issue certificate.');
+    } finally {
+      setIsLoadingCert(false);
+    }
+  };
+
+  const handleRunSandbox = async () => {
+    if (!activeLesson?.code_lab || !userCode.trim()) return;
+    setIsRunningSandbox(true);
+    setSandboxOutput(null);
+    try {
+      const res = await apiClient<{
+        status: string;
+        passed: boolean;
+        stdout: string;
+        stderr: string;
+        isolatedRunner: boolean;
+      }>(`courses/lessons/${activeLesson.id}/code-lab/evaluate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          language: activeLesson.code_lab.language,
+          code: userCode,
+          lessonTitle: activeLesson.title,
+        }),
+      });
+      if (res.data) {
+        setSandboxOutput(res.data);
+      }
+    } catch (err) {
+      setSandboxOutput({
+        status: 'SANDBOX_UNAVAILABLE',
+        passed: false,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : 'Sandbox request failed.',
+        isolatedRunner: false,
+      });
+    } finally {
+      setIsRunningSandbox(false);
+    }
+  };
 
   // Handle Enrollment Action: POST /api/v1/courses/:id/enroll
   const handleEnroll = async () => {
@@ -956,6 +1028,31 @@ export default function CourseLectureInterfacePage({
                     {completedLessonMap[activeLesson.id] ? t('courses.completed') : t('courses.markComplete')}
                   </Button>
                 )}
+                {progressPercent >= 100 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      isLoading={isLoadingCert}
+                      onClick={handleFetchCertificate}
+                    >
+                      {certificateData ? `Cert: ${certificateData.verification_code}` : 'View Certificate'}
+                    </Button>
+                    {certificateData && (
+                      <Link
+                        href={`/certificates/verify?code=${encodeURIComponent(certificateData.verification_code)}`}
+                        className="text-xs font-medium text-brand-600 hover:underline"
+                      >
+                        Verify / Print
+                      </Link>
+                    )}
+                    {certError && (
+                      <span role="alert" className="text-xs text-rose-500">
+                        {certError}
+                      </span>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <Button
@@ -1314,6 +1411,15 @@ export default function CourseLectureInterfacePage({
                         >
                           {copiedCode ? t('courses.copied') : t('courses.copyCode')}
                         </Button>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          isLoading={isRunningSandbox}
+                          disabled={!userCode.trim()}
+                          onClick={handleRunSandbox}
+                        >
+                          Run Sandbox
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -1358,6 +1464,24 @@ export default function CourseLectureInterfacePage({
                           {t('courses.sandboxNotice')}
                         </p>
                       </div>
+                      {sandboxOutput && (
+                        <Card variant="elevated" className="p-3 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-foreground">
+                              Sandbox Status: {sandboxOutput.status}
+                            </span>
+                            <Badge variant={sandboxOutput.passed ? 'success' : 'secondary'}>
+                              {sandboxOutput.passed ? 'PASSED' : 'NOT PASSED'}
+                            </Badge>
+                          </div>
+                          {sandboxOutput.stdout && (
+                            <pre className="p-2 rounded bg-surface-base font-mono text-[11px] overflow-x-auto">{sandboxOutput.stdout}</pre>
+                          )}
+                          {sandboxOutput.stderr && (
+                            <pre className="p-2 rounded bg-rose-950/20 text-rose-400 font-mono text-[11px] overflow-x-auto">{sandboxOutput.stderr}</pre>
+                          )}
+                        </Card>
+                      )}
                     </div>
                   ) : (
                     <Card className="p-8 text-center text-xs text-muted-foreground">

@@ -23,6 +23,7 @@ export const te: TranslationDictionary = {
     offline: 'ఆఫ్‌లైన్',
     verified: 'ధృవీకరించబడింది',
     retryRequest: 'మళ్ళీ ప్రయత్నించండి',
+    active: 'సక్రియం',
   },
   nav: {
     dashboard: 'డాష్‌బోర్డ్',
@@ -379,6 +380,9 @@ export const te: TranslationDictionary = {
     sendAria: 'సందేశం పంపు',
     emptyState: 'సందేశాలను చూడటానికి సంభాషణను ఎంచుకోండి.',
     minorPrivacyPreviewNote: 'మైనర్ సంభాషణలలో నోటిఫికేషన్ ప్రివ్యూలు దాచబడతాయి.',
+    studyGroup: 'అధ్యయన సమూహం',
+    directMessage: 'ప్రత్యక్ష సందేశం',
+    noMessagesYet: 'ఇంకా సందేశాలు లేవు',
   },
   notifications: {
     title: 'నోటిఫికేషన్లు మరియు హెచ్చరికలు',

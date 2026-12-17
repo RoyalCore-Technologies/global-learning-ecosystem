@@ -105,12 +105,28 @@ export default function CreateCommunityWizardPage() {
 
   const handleSubmit = async () => {
     setSubmitError(null);
+    const parsedMinAge = Number(formData.minAge ?? 13);
+    if (!Number.isFinite(parsedMinAge) || parsedMinAge < 13) {
+      setSubmitError('Minimum community age must be at least 13 for child-safety compliance.');
+      return;
+    }
     setIsSubmitting(true);
 
     try {
+      const channelNames = formData.channels
+        .map((ch) => String(ch).trim())
+        .filter(Boolean)
+        .join(', ');
+      const rulesText = formData.rules
+        .map((r) => String(r).trim())
+        .filter(Boolean)
+        .join('\n');
       const descriptionWithContext = [
         formData.description.trim(),
         formData.welcomeMessage.trim() ? `Welcome: ${formData.welcomeMessage.trim()}` : '',
+        `Category: ${formData.category} | Visibility: ${formData.visibility} | Minimum Age: ${parsedMinAge}+`,
+        channelNames ? `Channels: ${channelNames}` : '',
+        rulesText ? `Community Rules:\n${rulesText}` : '',
       ]
         .filter(Boolean)
         .join('\n\n');

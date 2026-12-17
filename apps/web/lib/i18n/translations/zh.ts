@@ -23,6 +23,7 @@ export const zh: TranslationDictionary = {
     offline: '离线',
     verified: '已认证',
     retryRequest: '重试请求',
+    active: '活跃',
   },
   nav: {
     dashboard: '仪表板',
@@ -379,6 +380,9 @@ export const zh: TranslationDictionary = {
     sendAria: '发送消息',
     emptyState: '请选择一个对话查看消息。',
     minorPrivacyPreviewNote: '涉及未成年人的对话将隐藏通知正文预览。',
+    studyGroup: '学习小组',
+    directMessage: '私信',
+    noMessagesYet: '暂无消息',
   },
   notifications: {
     title: '通知与安全提醒',

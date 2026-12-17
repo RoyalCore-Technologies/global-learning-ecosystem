@@ -49,16 +49,37 @@ export default function SafetySettingsPage() {
   const [birthYearMonth, setBirthYearMonth] = useState('');
   const [guardianEmail, setGuardianEmail] = useState('');
   const [invitationDispatched, setInvitationDispatched] = useState(false);
+  const [submittedReports, setSubmittedReports] = useState<
+    Array<{
+      id: string;
+      reason?: string;
+      category?: string;
+      status: string;
+      appeal_status?: string;
+      created_at?: string;
+    }>
+  >([]);
+  const [appealDrafts, setAppealDrafts] = useState<Record<string, string>>({});
 
   const fetchSafetyData = useCallback(async () => {
     try {
       setLoading(true);
       setErrorMessage(null);
-      const [settingsRes, requestsRes, policyRes, blocksRes] = await Promise.all([
+      const [settingsRes, requestsRes, policyRes, blocksRes, reportsRes] = await Promise.all([
         apiClient<UserSafetySettingsResponse>('safety/me'),
         apiClient<UserPrivacyRequest[]>('safety/privacy-requests'),
         apiClient<SafetyPolicyEvaluation>('safety/policy/capabilities').catch(() => ({ data: null })),
         apiClient<BlockedAccountSummary[]>('safety/blocks').catch(() => ({ data: [] })),
+        apiClient<
+          Array<{
+            id: string;
+            reason?: string;
+            category?: string;
+            status: string;
+            appeal_status?: string;
+            created_at?: string;
+          }>
+        >('reports/me/submitted').catch(() => ({ data: [] })),
       ]);
 
       if (settingsRes.data) {
@@ -76,6 +97,9 @@ export default function SafetySettingsPage() {
       if (Array.isArray(blocksRes?.data)) {
         setBlockedUsers(blocksRes.data);
       }
+      if (Array.isArray(reportsRes?.data)) {
+        setSubmittedReports(reportsRes.data);
+      }
     } catch (err: unknown) {
       setErrorMessage(
         err instanceof ApiError
@@ -90,6 +114,31 @@ export default function SafetySettingsPage() {
   useEffect(() => {
     void fetchSafetyData();
   }, [fetchSafetyData]);
+
+  const handleSubmitAppeal = async (reportId: string) => {
+    const appealReason = (appealDrafts[reportId] || '').trim();
+    if (!appealReason) return;
+    setActionLoading(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
+      await apiClient(`reports/${reportId}/appeal`, {
+        method: 'POST',
+        body: JSON.stringify({ appeal_reason: appealReason }),
+      });
+      setSuccessMessage('Moderation appeal submitted for independent review.');
+      setAppealDrafts((prev) => ({ ...prev, [reportId]: '' }));
+      await fetchSafetyData();
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof ApiError
+          ? translateError(err.code, err.message)
+          : translateError(undefined, err instanceof Error ? err.message : 'Failed to submit appeal.')
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   const handleDeclareAge = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -574,6 +623,63 @@ export default function SafetySettingsPage() {
                       ))}
                     </div>
                   </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">My Submitted Reports &amp; Appeals</CardTitle>
+                <CardDescription>
+                  Track moderation outcomes on reports you submitted and file an appeal for independent review.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {submittedReports.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No submitted safety reports on file.</p>
+                ) : (
+                  submittedReports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="p-3 rounded-xl border border-surface-border bg-surface-elevated space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">
+                          {rep.category || 'Safety Report'}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="secondary">{rep.status}</Badge>
+                          {rep.appeal_status && rep.appeal_status !== 'NONE' && (
+                            <Badge variant="default">Appeal: {rep.appeal_status}</Badge>
+                          )}
+                        </div>
+                      </div>
+                      {(rep.status === 'RESOLVED_ACTION_TAKEN' || rep.status === 'DISMISSED') &&
+                        (!rep.appeal_status || rep.appeal_status === 'NONE') && (
+                          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                            <input
+                              type="text"
+                              aria-label={`Appeal reason for report ${rep.id}`}
+                              placeholder="Explain why this decision should be reviewed..."
+                              value={appealDrafts[rep.id] || ''}
+                              onChange={(e) =>
+                                setAppealDrafts((prev) => ({ ...prev, [rep.id]: e.target.value }))
+                              }
+                              className="flex-1 h-8 px-2.5 rounded-lg bg-surface-card border border-surface-border text-xs text-foreground"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={actionLoading || !(appealDrafts[rep.id] || '').trim()}
+                              onClick={() => handleSubmitAppeal(rep.id)}
+                            >
+                              Submit Appeal
+                            </Button>
+                          </div>
+                        )}
+                    </div>
+                  ))
                 )}
               </CardContent>
             </Card>

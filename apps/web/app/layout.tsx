@@ -10,10 +10,39 @@ import { ToastProvider } from '@/components/ui/toast';
 import { NetworkStatus } from '@/components/ui/network-status';
 import { KeyboardShortcutsProvider } from '@/components/ui/keyboard-shortcuts';
 
+const appUrl =
+  process.env.NEXT_PUBLIC_APP_URL && /^https?:\/\//i.test(process.env.NEXT_PUBLIC_APP_URL)
+    ? process.env.NEXT_PUBLIC_APP_URL
+    : 'https://learnova.edu';
+
 export const metadata: Metadata = {
-  title: 'Learnova — Global Learning & Social Ecosystem',
+  metadataBase: new URL(appUrl),
+  title: {
+    default: 'Learnova — Global Learning & Social Ecosystem',
+    template: '%s | Learnova',
+  },
   description:
     'A knowledge-first social and learning ecosystem for students, educators, and creators.',
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/icon-192.svg', type: 'image/svg+xml', sizes: '192x192' },
+    ],
+    apple: [{ url: '/icon-192.svg', type: 'image/svg+xml' }],
+  },
+  openGraph: {
+    type: 'website',
+    siteName: 'Learnova',
+    title: 'Learnova — Global Learning & Social Ecosystem',
+    description:
+      'A knowledge-first social and learning ecosystem for students, educators, and creators.',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Learnova — Global Learning & Social Ecosystem',
+    description:
+      'A knowledge-first social and learning ecosystem for students, educators, and creators.',
+  },
 };
 
 const themeInitScript = `

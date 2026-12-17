@@ -113,6 +113,9 @@ const STORAGE_KEY_MSGS = 'learnova_msgs_v1';
 export default function MessagesPage() {
   const { user } = useAuth();
   const { t, translateError, formatDate, formatTime } = useI18n();
+  const [newDmRecipientId, setNewDmRecipientId] = useState('');
+  const [showNewDm, setShowNewDm] = useState(false);
+  const [startingDm, setStartingDm] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
@@ -174,6 +177,10 @@ export default function MessagesPage() {
             type?: string;
             updated_at?: string;
           };
+          last_message?: {
+            content?: string;
+            created_at?: string;
+          };
         }
         const [convResult, profileResult] = await Promise.allSettled([
           apiClient<RawConversation[]>('messages/conversations?limit=20'),
@@ -191,15 +198,15 @@ export default function MessagesPage() {
         const mapped: Conversation[] = items.map((row) => {
           const conv = row.conversation || row;
           const convId = conv.id || row.conversation_id || '';
-          const title = conv.title || (conv.type === 'GROUP' ? 'Study Group' : 'Direct Message');
+          const title = conv.title || (conv.type === 'GROUP' ? t('messages.studyGroup') : t('messages.directMessage'));
           return {
             id: convId,
             name: title,
             avatarText: title.slice(0, 2).toUpperCase(),
             isOnline: false,
             isGroup: conv.type === 'GROUP',
-            lastMessage: 'Open thread to inspect messages',
-            timestamp: conv.updated_at ? formatDate(conv.updated_at) : t('common.active', { defaultValue: 'Active' }),
+            lastMessage: row.last_message?.content || t('messages.noMessagesYet'),
+            timestamp: conv.updated_at ? formatDate(conv.updated_at) : t('common.active'),
             unreadCount: 0,
           };
         });
@@ -394,6 +401,48 @@ export default function MessagesPage() {
     }, 900);
   };
 
+  const handleStartDirectMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const recipientId = newDmRecipientId.trim();
+    if (!recipientId || startingDm) return;
+    setErrorMsg(null);
+    setStartingDm(true);
+    try {
+      const res = await apiClient<{ id?: string; title?: string }>('messages/conversations/direct', {
+        method: 'POST',
+        body: JSON.stringify({ recipient_id: recipientId }),
+      });
+      const convId = res.data?.id;
+      if (convId) {
+        const createdConv: Conversation = {
+          id: convId,
+          name: res.data?.title || t('messages.directMessage'),
+          avatarText: 'DM',
+          isOnline: false,
+          isGroup: false,
+          lastMessage: t('messages.noMessagesYet'),
+          timestamp: t('common.active'),
+          unreadCount: 0,
+        };
+        setConversations((prev) =>
+          prev.some((c) => c.id === convId) ? prev : [createdConv, ...prev]
+        );
+        setSelectedConv(createdConv);
+        setMobileShowThread(true);
+        setNewDmRecipientId('');
+        setShowNewDm(false);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMsg(translateError(err.code, err.message));
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to start direct conversation.');
+      }
+    } finally {
+      setStartingDm(false);
+    }
+  };
+
   const filteredConversations = conversations.filter(
     (c) =>
       c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -441,18 +490,45 @@ export default function MessagesPage() {
               mobileShowThread && selectedConv ? 'hidden md:flex' : 'flex'
             }`}
           >
-            <div className="p-3 border-b border-surface-border">
-              <div className="relative">
-                <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  aria-label={t('messages.searchPlaceholder')}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t('messages.searchPlaceholder')}
-                  className="w-full h-9 ps-8 pe-3 rounded-xl bg-surface-elevated border border-surface-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
-                />
+            <div className="p-3 border-b border-surface-border space-y-2">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    aria-label={t('messages.searchPlaceholder')}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t('messages.searchPlaceholder')}
+                    className="w-full h-9 ps-8 pe-3 rounded-xl bg-surface-elevated border border-surface-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                  />
+                </div>
+                {!isDemoModeActive() && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowNewDm((v) => !v)}
+                  >
+                    New DM
+                  </Button>
+                )}
               </div>
+              {showNewDm && !isDemoModeActive() && (
+                <form onSubmit={handleStartDirectMessage} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    aria-label="Recipient User UUID"
+                    value={newDmRecipientId}
+                    onChange={(e) => setNewDmRecipientId(e.target.value)}
+                    placeholder="Recipient User UUID"
+                    className="flex-1 h-8 px-2.5 rounded-lg bg-surface-elevated border border-surface-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                  />
+                  <Button type="submit" size="sm" variant="primary" disabled={startingDm || !newDmRecipientId.trim()}>
+                    {startingDm ? '...' : 'Start'}
+                  </Button>
+                </form>
+              )}
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-surface-border">

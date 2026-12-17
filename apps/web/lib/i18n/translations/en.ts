@@ -23,6 +23,7 @@ export const en: TranslationDictionary = {
     offline: 'Offline',
     verified: 'Verified',
     retryRequest: 'Retry Request',
+    active: 'Active',
   },
   nav: {
     dashboard: 'Dashboard',
@@ -379,6 +380,9 @@ export const en: TranslationDictionary = {
     sendAria: 'Send message',
     emptyState: 'Select a conversation to view messages.',
     minorPrivacyPreviewNote: 'Notification previews are redacted on minor conversations.',
+    studyGroup: 'Study Group',
+    directMessage: 'Direct Message',
+    noMessagesYet: 'No messages yet',
   },
   notifications: {
     title: 'Notifications & Alerts',

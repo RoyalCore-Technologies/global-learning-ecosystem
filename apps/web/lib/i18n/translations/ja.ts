@@ -23,6 +23,7 @@ export const ja: TranslationDictionary = {
     offline: 'オフライン',
     verified: '認証済み',
     retryRequest: 'リクエストを再試行',
+    active: 'アクティブ',
   },
   nav: {
     dashboard: 'ダッシュボード',
@@ -379,6 +380,9 @@ export const ja: TranslationDictionary = {
     sendAria: 'メッセージを送信',
     emptyState: 'メッセージを表示する会話を選択してください。',
     minorPrivacyPreviewNote: '未成年者の会話では通知プレビューが伏せられます。',
+    studyGroup: 'スタディグループ',
+    directMessage: 'ダイレクトメッセージ',
+    noMessagesYet: 'メッセージはまだありません',
   },
   notifications: {
     title: '通知とアラート',

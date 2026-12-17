@@ -21,6 +21,7 @@ export interface TranslationDictionary {
     offline: string;
     verified: string;
     retryRequest: string;
+    active: string;
   };
   nav: {
     dashboard: string;
@@ -377,6 +378,9 @@ export interface TranslationDictionary {
     sendAria: string;
     emptyState: string;
     minorPrivacyPreviewNote: string;
+    studyGroup: string;
+    directMessage: string;
+    noMessagesYet: string;
   };
   notifications: {
     title: string;

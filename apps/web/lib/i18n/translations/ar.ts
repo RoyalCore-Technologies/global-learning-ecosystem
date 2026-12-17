@@ -23,6 +23,7 @@ export const ar: TranslationDictionary = {
     offline: 'غير متصل',
     verified: 'معتمد وموثق',
     retryRequest: 'إعادة المحاولة',
+    active: 'نشط',
   },
   nav: {
     dashboard: 'لوحة التحكم',
@@ -379,6 +380,9 @@ export const ar: TranslationDictionary = {
     sendAria: 'إرسال الرسالة',
     emptyState: 'اختر محادثة لعرض الرسائل.',
     minorPrivacyPreviewNote: 'تُخفى معاينات الإشعارات لحماية خصوصية القُصّر.',
+    studyGroup: 'مجموعة دراسة',
+    directMessage: 'رسالة مباشرة',
+    noMessagesYet: 'لا توجد رسائل بعد',
   },
   notifications: {
     title: 'الإشعارات والتنبيهات',

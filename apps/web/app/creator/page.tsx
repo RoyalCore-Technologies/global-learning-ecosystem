@@ -292,10 +292,15 @@ function CreatorStudioContent() {
   // Honor ?channel= query param for deep linking to Broadcast Channel management
   useEffect(() => {
     const channelParam = searchParams.get('channel');
-    if (channelParam) {
+    if (!channelParam || !currentUser) return;
+    if (!myChannel || myChannel.slug === channelParam) {
       setIsChannelModalOpen(true);
+    } else {
+      setChannelError(
+        `Channel "${channelParam}" is not owned by your creator studio; showing your active channel "${myChannel.slug}".`
+      );
     }
-  }, [searchParams]);
+  }, [searchParams, currentUser, myChannel]);
 
   // Create or Update Channel
   const handleSaveChannel = async (e: React.FormEvent) => {

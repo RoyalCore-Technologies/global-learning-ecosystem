@@ -55,12 +55,14 @@ export function PublicHeader() {
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         <ThemeToggle />
         <LanguageSwitcher menuId="public-language-dropdown-menu" />
-        <Link href="/demo" className="hidden sm:inline-flex">
-          <Button size="sm" variant="outline">
-            <Sparkles className="w-3.5 h-3.5 me-1.5 text-primary" />
-            {t('home.demoBadge')}
-          </Button>
-        </Link>
+        {process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE !== 'false' && (
+          <Link href="/demo" className="hidden sm:inline-flex">
+            <Button size="sm" variant="outline">
+              <Sparkles className="w-3.5 h-3.5 me-1.5 text-primary" />
+              {t('home.demoBadge')}
+            </Button>
+          </Link>
+        )}
         {user ? (
           <Link href="/dashboard">
             <Button size="sm" variant="primary">

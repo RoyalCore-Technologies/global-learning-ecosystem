@@ -24,9 +24,19 @@ export default function DemoTourPage() {
   const { enableDemoMode } = useDemoMode();
   const { language, setLanguage } = useI18n();
 
+  const isDemoDisabled = process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'false';
+
   useEffect(() => {
+    if (isDemoDisabled) {
+      router.replace('/');
+      return;
+    }
     enableDemoMode();
-  }, [enableDemoMode]);
+  }, [enableDemoMode, isDemoDisabled, router]);
+
+  if (isDemoDisabled) {
+    return null;
+  }
 
   const steps = [
     {
