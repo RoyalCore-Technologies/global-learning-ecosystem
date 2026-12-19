@@ -68,7 +68,7 @@ jobs:
       - name: Static Migration Sequence & SECURITY DEFINER Audit
         run: node scripts/db/verify-migrations.mjs
 
-      - name: Real PostgreSQL 16 Migrations (001-019) & Multi-Session Concurrency Gate
+      - name: Real PostgreSQL 16 Migrations (001-020) & Multi-Session Concurrency Gate
         run: node scripts/db/postgres-concurrency-gate.mjs
         env:
           ALLOW_EPHEMERAL_PG_TEST: "true"

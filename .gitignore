@@ -23,6 +23,8 @@ out/
 # Testing & Coverage
 coverage/
 *.lcov
+test-results/
+playwright-report/
 
 # Logs
 logs/

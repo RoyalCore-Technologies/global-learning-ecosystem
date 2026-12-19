@@ -10,8 +10,8 @@ describe('Migration Sequence, SECURITY DEFINER Pinning & Clean 001-017 Boot (PGl
   const forwardMigrations = allSql.filter((f) => !f.endsWith('_rollback.sql'));
   const rollbackMigrations = new Set(allSql.filter((f) => f.endsWith('_rollback.sql')));
 
-  it('maintains contiguous 001..019 numbering, zero duplicates, and paired rollbacks >= 011', () => {
-    expect(forwardMigrations.length).toBe(19);
+  it('maintains contiguous 001..020 numbering, zero duplicates, and paired rollbacks >= 011', () => {
+    expect(forwardMigrations.length).toBe(20);
 
     const seen = new Set<string>();
     forwardMigrations.forEach((file, idx) => {

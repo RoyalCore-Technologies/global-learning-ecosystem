@@ -4,7 +4,7 @@
  *
  * SAFETY GUARD:
  * - Refuses any remote, hosted, or non-ephemeral database target.
- * - Executes migrations 001..017 sequentially via `psql -v ON_ERROR_STOP=1`.
+ * - Executes migrations 001..020 sequentially via `psql -v ON_ERROR_STOP=1`.
  * - Launches genuinely independent OS `psql` processes (`Session A` and `Session B`)
  *   under READ COMMITTED isolation to verify locking, uniqueness, and invariants.
  *

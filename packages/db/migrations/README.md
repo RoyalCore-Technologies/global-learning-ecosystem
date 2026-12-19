@@ -41,8 +41,9 @@ Version-controlled SQL migrations for Supabase PostgreSQL.
 17. **`017_p3_trust_safety_hardening.sql`** *(Rollback: `017_..._rollback.sql`)* — 16-cell messaging matrix, bidirectional blocking, and guardian consent RPCs.
 18. **`018_founder_master_role.sql`** *(Rollback: `018_..._rollback.sql`)* — Permanent `FOUNDER` enum value and single-founder protection.
 19. **`019_durable_background_queues.sql`** *(Rollback: `019_..._rollback.sql`)* — Durable `email_outbox_jobs` and `media_retry_jobs` with `SKIP LOCKED` claims.
+20. **`020_certificates_and_audit.sql`** *(Rollback: `020_..._rollback.sql`)* — Persistent `course_certificates` (`ACTIVE`/`REVOKED`) and `certificate_verification_logs` (no PII).
 
 ## Verification & Execution Protocol
-- Run `node scripts/db/verify-migrations.mjs` to validate `001`–`019` ordering, `011`–`019` rollbacks, and pinned `SECURITY DEFINER` `search_path`.
+- Run `node scripts/db/verify-migrations.mjs` to validate `001`–`020` ordering, `011`–`020` rollbacks, and pinned `SECURITY DEFINER` `search_path`.
 - Run real PostgreSQL 16 CI (`.github/workflows/db-schema-drift.yml`) before applying to hosted Supabase.
 - Apply to hosted Supabase only after formal owner approval and pre-migration PITR backup.

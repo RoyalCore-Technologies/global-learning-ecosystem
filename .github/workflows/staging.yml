@@ -59,6 +59,7 @@ jobs:
           pnpm --filter @platform/web build
         env:
           NEXT_PUBLIC_ENABLE_DEMO_MODE: "false"
+          NEXT_PUBLIC_DEMO_MODE: "false"
 
   staging-deploy-dry-run:
     name: Staging Deployment Gate (Approval Required)
