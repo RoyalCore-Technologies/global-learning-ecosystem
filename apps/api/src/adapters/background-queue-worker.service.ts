@@ -6,6 +6,7 @@ import { SupabaseEmailOutboxStore } from './supabase-email-outbox.store.js';
 import { createMalwareScannerProvider } from './malware-scanner.js';
 import { MediaRetryCoordinator } from './media-retry-queue.js';
 import { SupabaseMediaRetryStore } from './supabase-media-retry.store.js';
+import { PrivacyTombstoneSchedulerService } from '../safety/privacy-tombstone-scheduler.service.js';
 
 /**
  * Isolated background polling worker for migration 019 durable queues:
@@ -23,6 +24,7 @@ export class BackgroundQueueWorkerService implements OnModuleInit, OnModuleDestr
   private inFlight: Promise<unknown> | null = null;
   private readonly emailCoordinator: EmailOutboxCoordinator;
   private readonly mediaCoordinator: MediaRetryCoordinator;
+  private readonly tombstoneScheduler: PrivacyTombstoneSchedulerService;
 
   constructor(private readonly databaseService: DatabaseService) {
     this.emailCoordinator = new EmailOutboxCoordinator(
@@ -33,6 +35,7 @@ export class BackgroundQueueWorkerService implements OnModuleInit, OnModuleDestr
       createMalwareScannerProvider(process.env),
       new SupabaseMediaRetryStore(this.databaseService)
     );
+    this.tombstoneScheduler = new PrivacyTombstoneSchedulerService(this.databaseService);
   }
 
   static shouldStart(env: Record<string, string | undefined> = process.env): boolean {
@@ -51,6 +54,7 @@ export class BackgroundQueueWorkerService implements OnModuleInit, OnModuleDestr
     await Promise.allSettled([
       this.emailCoordinator.processReadyBatch({ limit: 20 }),
       this.mediaCoordinator.processReadyBatch({ limit: 20 }),
+      this.tombstoneScheduler.processDueTombstones({ limit: 10 }),
     ]);
   }
 

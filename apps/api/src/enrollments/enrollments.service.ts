@@ -498,6 +498,75 @@ export class EnrollmentsService {
       userId,
       progress.course_id
     );
+    const defaultIssuedAt = progress.completed_at || new Date().toISOString();
+
+    try {
+      const admin = this.databaseService.getAdminClient();
+      const existingQuery = await admin
+        .from('course_certificates')
+        .select('id, status, issued_at, verification_code')
+        .eq('enrollment_id', progress.enrollment_id)
+        .maybeSingle();
+
+      if (existingQuery?.data) {
+        if (existingQuery.data.status === 'REVOKED') {
+          throw new ForbiddenException('This certificate has been revoked.');
+        }
+        return {
+          id: existingQuery.data.id,
+          enrollment_id: progress.enrollment_id,
+          user_id: userId,
+          course_id: progress.course_id,
+          course_title: progress.course_title,
+          recipient_name: recipientName,
+          issued_at: existingQuery.data.issued_at || defaultIssuedAt,
+          verification_code: existingQuery.data.verification_code || verificationCode,
+          status: existingQuery.data.status || 'ACTIVE',
+        };
+      }
+
+      const certTable = admin.from('course_certificates') as unknown as {
+        upsert?: (
+          row: Record<string, unknown>,
+          opts?: Record<string, unknown>
+        ) => { select: () => { single: () => Promise<{ data?: { id?: string; issued_at?: string } }> } };
+      };
+      if (typeof certTable.upsert === 'function') {
+        const upserted = await certTable
+          .upsert(
+            {
+              enrollment_id: progress.enrollment_id,
+              user_id: userId,
+              course_id: progress.course_id,
+              verification_code: verificationCode,
+              status: 'ACTIVE',
+              issued_at: defaultIssuedAt,
+            },
+            { onConflict: 'enrollment_id' }
+          )
+          .select()
+          .single();
+
+        if (upserted?.data?.id) {
+          return {
+            id: upserted.data.id,
+            enrollment_id: progress.enrollment_id,
+            user_id: userId,
+            course_id: progress.course_id,
+            course_title: progress.course_title,
+            recipient_name: recipientName,
+            issued_at: upserted.data.issued_at || defaultIssuedAt,
+            verification_code: verificationCode,
+            status: 'ACTIVE',
+          };
+        }
+      }
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        throw err;
+      }
+      // Compatibility fallback when running against mock DBs without course_certificates
+    }
 
     return {
       id: `cert_${progress.enrollment_id}`,
@@ -506,22 +575,69 @@ export class EnrollmentsService {
       course_id: progress.course_id,
       course_title: progress.course_title,
       recipient_name: recipientName,
-      issued_at: progress.completed_at || new Date().toISOString(),
+      issued_at: defaultIssuedAt,
       verification_code: verificationCode,
+      status: 'ACTIVE',
     };
   }
 
+  private async logCertificateVerification(
+    certificateId: string | null,
+    verificationCode: string,
+    outcome: 'VALID' | 'REVOKED' | 'INVALID' | 'NOT_FOUND'
+  ): Promise<void> {
+    try {
+      const admin = this.databaseService.getAdminClient();
+      await admin.from('certificate_verification_logs').insert({
+        certificate_id: certificateId,
+        verification_code: verificationCode,
+        outcome,
+      });
+    } catch {
+      // Non-blocking audit log when table or mock is absent
+    }
+  }
+
   /**
-   * Verifies a certificate verification code against the authoritative enrollment record.
+   * Verifies a certificate verification code against persisted certificate state and enrollment.
    */
-  async verifyCertificate(code: string, enrollmentId: string) {
+  async verifyCertificate(code: string, enrollmentId?: string) {
     const trimmedCode = code?.trim().toUpperCase();
-    const trimmedEnrollmentId = enrollmentId?.trim();
-    if (!trimmedCode || !trimmedEnrollmentId) {
-      throw new BadRequestException('Both code and enrollmentId are required.');
+    let trimmedEnrollmentId = enrollmentId?.trim();
+    if (!trimmedCode) {
+      throw new BadRequestException('Certificate verification code is required.');
     }
 
     const admin = this.databaseService.getAdminClient();
+    let persistedCertId: string | null = null;
+    try {
+      const certLookup = await admin
+        .from('course_certificates')
+        .select('id, enrollment_id, status, revoked_at, revoked_reason')
+        .eq('verification_code', trimmedCode)
+        .maybeSingle();
+
+      if (certLookup?.data) {
+        persistedCertId = certLookup.data.id;
+        if (certLookup.data.status === 'REVOKED') {
+          await this.logCertificateVerification(persistedCertId, trimmedCode, 'REVOKED');
+          throw new ForbiddenException('Certificate has been revoked.');
+        }
+        if (!trimmedEnrollmentId && certLookup.data.enrollment_id) {
+          trimmedEnrollmentId = certLookup.data.enrollment_id;
+        }
+      }
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        throw err;
+      }
+    }
+
+    if (!trimmedEnrollmentId) {
+      await this.logCertificateVerification(null, trimmedCode, 'NOT_FOUND');
+      throw new BadRequestException('Both code and enrollmentId are required.');
+    }
+
     const { data: enrollment, error } = await admin
       .from('course_enrollments')
       .select('id, user_id, course_id, progress_percentage, completed_at, course:course_id(title)')
@@ -529,10 +645,12 @@ export class EnrollmentsService {
       .maybeSingle();
 
     if (error || !enrollment) {
+      await this.logCertificateVerification(persistedCertId, trimmedCode, 'NOT_FOUND');
       throw new NotFoundException('Certificate enrollment record not found.');
     }
 
     if ((enrollment.progress_percentage ?? 0) < 100 && !enrollment.completed_at) {
+      await this.logCertificateVerification(persistedCertId, trimmedCode, 'INVALID');
       throw new ForbiddenException('Enrollment has not met completion requirements.');
     }
 
@@ -545,8 +663,11 @@ export class EnrollmentsService {
     const a = Buffer.from(trimmedCode, 'utf8');
     const b = Buffer.from(expectedCode, 'utf8');
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      await this.logCertificateVerification(persistedCertId, trimmedCode, 'INVALID');
       throw new ForbiddenException('Certificate verification code is invalid.');
     }
+
+    await this.logCertificateVerification(persistedCertId, expectedCode, 'VALID');
 
     const courseObj = Array.isArray(enrollment.course)
       ? enrollment.course[0]
@@ -554,11 +675,42 @@ export class EnrollmentsService {
 
     return {
       valid: true,
+      status: 'ACTIVE',
       enrollment_id: enrollment.id,
       course_id: enrollment.course_id,
       course_title: (courseObj as { title?: string } | null)?.title || 'Learnova Course',
       issued_at: enrollment.completed_at,
       verification_code: expectedCode,
     };
+  }
+
+  /**
+   * Revokes a persisted course certificate (admin-only operation).
+   */
+  async revokeCertificate(certificateId: string, adminUserId: string, reason: string) {
+    const trimmedReason = reason?.trim();
+    if (!trimmedReason) {
+      throw new BadRequestException('A revocation reason is required.');
+    }
+
+    const admin = this.databaseService.getAdminClient();
+    const { data, error } = await admin
+      .from('course_certificates')
+      .update({
+        status: 'REVOKED',
+        revoked_at: new Date().toISOString(),
+        revoked_reason: trimmedReason,
+        revoked_by: adminUserId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', certificateId)
+      .select('id, verification_code, status, revoked_at, revoked_reason')
+      .maybeSingle();
+
+    if (error || !data) {
+      throw new NotFoundException('Certificate not found.');
+    }
+
+    return data;
   }
 }

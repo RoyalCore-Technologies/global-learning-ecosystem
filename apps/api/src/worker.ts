@@ -8,19 +8,36 @@ import {
   validateRedisEnvironment,
 } from './config/env-validation.js';
 
-export async function bootstrapWorker() {
-  const logger = new Logger('WorkerBootstrap');
-
-  if (process.env.APP_MODE !== 'worker') {
+export function validateWorkerEnvironment(
+  env: Record<string, string | undefined> = process.env,
+  logger: Pick<Logger, 'warn'> = new Logger('WorkerBootstrap')
+): void {
+  if (env.APP_MODE !== 'worker') {
     throw new Error(
       'CONFIGURATION ERROR: Dedicated worker entrypoint requires APP_MODE=worker.'
     );
   }
-  if (process.env.ENABLE_WEBHOOK_WORKER !== 'true') {
+  if (env.ENABLE_WEBHOOK_WORKER !== 'true') {
     throw new Error(
       'CONFIGURATION ERROR: Dedicated worker entrypoint requires ENABLE_WEBHOOK_WORKER=true.'
     );
   }
+  if (env.BACKGROUND_QUEUES_REQUIRED === 'true' && env.ENABLE_BACKGROUND_QUEUES !== 'true') {
+    throw new Error(
+      'CONFIGURATION ERROR: BACKGROUND_QUEUES_REQUIRED=true requires ENABLE_BACKGROUND_QUEUES=true.'
+    );
+  }
+  if (env.ENABLE_BACKGROUND_QUEUES !== 'true') {
+    logger.warn(
+      'Worker started with ENABLE_BACKGROUND_QUEUES!=true; durable email_outbox_jobs and media_retry_jobs polling is disabled.'
+    );
+  }
+}
+
+export async function bootstrapWorker() {
+  const logger = new Logger('WorkerBootstrap');
+
+  validateWorkerEnvironment(process.env, logger);
 
   validateProductionEnvironment();
   validatePaymentEnvironment();

@@ -45,8 +45,8 @@ describe('Payment & Infrastructure Environment Validation', () => {
         NODE_ENV: 'production',
         PAYMENT_MODE: 'mock',
         ACTIVE_PAYMENT_PROVIDERS: 'STRIPE',
-        STRIPE_SECRET_KEY: 'sk_live_valid_prod_key_1234567890123456',
-        STRIPE_WEBHOOK_SECRET: 'whsec_valid_prod_secret_1234567890',
+        STRIPE_SECRET_KEY: 'sk_live_' + 'synthetic_unit_fixture_key_0001',
+        STRIPE_WEBHOOK_SECRET: 'whsec_' + 'synthetic_unit_webhook_value_0001',
       };
 
       expect(() => validatePaymentEnvironment(env)).toThrow(

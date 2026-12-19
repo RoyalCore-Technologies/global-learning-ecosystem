@@ -1,8 +1,9 @@
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
+import { NestFactory, HttpAdapterHost } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
+import { SentryExceptionFilter } from './common/filters/sentry-exception.filter.js';
 import {
   validateProductionEnvironment,
   validatePaymentEnvironment,
@@ -31,7 +32,9 @@ async function bootstrap() {
     credentials: true,
   });
 
-  // Global Input Validation
+  // Global Input Validation & Scrubbed Sentry Exception Telemetry
+  const { httpAdapter } = app.get(HttpAdapterHost);
+  app.useGlobalFilters(new SentryExceptionFilter(undefined, httpAdapter));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

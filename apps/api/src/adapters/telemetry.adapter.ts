@@ -98,6 +98,8 @@ export class SentryTelemetryAdapter {
           'X-Sentry-Auth': `Sentry sentry_version=7, sentry_key=${this.publicKey}`,
         },
         body: JSON.stringify({
+          event_id: crypto.randomUUID().replace(/-/g, ''),
+          timestamp: new Date().toISOString(),
           message: scrubbedEvent.message,
           level: scrubbedEvent.level,
           environment: scrubbedEvent.environment,

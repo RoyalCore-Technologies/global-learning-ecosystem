@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Body,
   Param,
   Query,
   UseGuards,
@@ -11,6 +12,7 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { EnrollmentsService } from './enrollments.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { AdminGuard } from '../moderation/guards/admin.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
 
@@ -75,12 +77,35 @@ export class EnrollmentsController {
   @ApiResponse({ status: 404, description: 'Certificate record not found' })
   async verifyCertificate(
     @Query('code') code: string,
-    @Query('enrollmentId') enrollmentId: string
+    @Query('enrollmentId') enrollmentId?: string
   ) {
     const result = await this.enrollmentsService.verifyCertificate(code, enrollmentId);
     return {
       success: true,
       data: result,
+    };
+  }
+
+  @Post('certificates/:id/revoke')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Revoke a persisted course completion certificate (admin only)' })
+  @ApiResponse({ status: 200, description: 'Certificate revoked' })
+  @ApiResponse({ status: 403, description: 'Admin privileges required' })
+  async revokeCertificate(
+    @Param('id') certificateId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { reason?: string }
+  ) {
+    const revoked = await this.enrollmentsService.revokeCertificate(
+      certificateId,
+      user.id,
+      body?.reason || ''
+    );
+    return {
+      success: true,
+      data: revoked,
     };
   }
 
