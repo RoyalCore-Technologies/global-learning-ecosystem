@@ -3,6 +3,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
 import { apiClient, ApiError } from '@/lib/api-client';
+import {
+  formatMonetaryAmount,
+  getAdminPayoutRequests,
+  approveAdminPayoutRequest,
+  cancelAdminPayoutRequest,
+  type CreatorPayoutRequestRecord,
+} from '@/lib/monetization';
 import { isDemoModeActive } from '@/lib/demo/demo-service';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -88,6 +95,29 @@ export default function AdminOperationsPage() {
   const [reviewPromoteRole, setReviewPromoteRole] = useState<'UNCHANGED' | 'CREATOR' | 'EDUCATOR' | 'RESEARCHER'>('UNCHANGED');
   const [reviewNotes, setReviewNotes] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+
+  // P2.4 Admin Payout Review Queue (Sandbox / Dual-Admin Enforced)
+  const [adminPayouts, setAdminPayouts] = useState<CreatorPayoutRequestRecord[]>([]);
+  const [isLoadingAdminPayouts, setIsLoadingAdminPayouts] = useState(false);
+  const [adminPayoutError, setAdminPayoutError] = useState<string | null>(null);
+  const [isMutatingAdminPayout, setIsMutatingAdminPayout] = useState(false);
+
+  const loadAdminPayouts = useCallback(async () => {
+    setIsLoadingAdminPayouts(true);
+    setAdminPayoutError(null);
+    try {
+      const res = await getAdminPayoutRequests();
+      if (res.success && Array.isArray(res.data)) {
+        setAdminPayouts(res.data);
+      }
+    } catch (err) {
+      setAdminPayoutError(
+        err instanceof Error ? err.message : 'Unable to load admin payout queue.'
+      );
+    } finally {
+      setIsLoadingAdminPayouts(false);
+    }
+  }, []);
 
   const probeSystemHealth = useCallback(async () => {
     setCheckingHealth(true);
@@ -602,6 +632,113 @@ export default function AdminOperationsPage() {
                 </form>
               </div>
             )}
+
+            <div className="pt-5 border-t border-surface-border space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                    Creator Payout Review Queue (Sandbox / Dual-Admin Enforced)
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Live disbursements remain disabled (PAYMENT_MODE=sandbox, can_receive_payouts=false).
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  isLoading={isLoadingAdminPayouts}
+                  onClick={loadAdminPayouts}
+                >
+                  Load Payout Queue
+                </Button>
+              </div>
+
+              {adminPayoutError && (
+                <p role="alert" className="text-xs text-rose-500">
+                  {adminPayoutError}
+                </p>
+              )}
+
+              {adminPayouts.length === 0 ? (
+                <p className="text-xs text-muted-foreground italic">
+                  No payout requests loaded. Click Load Payout Queue to inspect pending requests.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {adminPayouts.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-surface-border bg-surface-elevated px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-[11px] text-muted-foreground">{req.id}</span>
+                        <span className="font-mono font-semibold">
+                          {formatMonetaryAmount(req.amount_minor, req.currency)}
+                        </span>
+                        <Badge variant="outline">{req.status}</Badge>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          disabled={isMutatingAdminPayout || req.status === 'CANCELLED' || req.status === 'APPROVED'}
+                          onClick={async () => {
+                            setIsMutatingAdminPayout(true);
+                            setAdminPayoutError(null);
+                            try {
+                              const res = await approveAdminPayoutRequest(req.id);
+                              if (res.success && res.data) {
+                                setAdminPayouts((prev) =>
+                                  prev.map((item) => (item.id === req.id ? res.data! : item))
+                                );
+                                toast.success('Payout request approved (sandbox).');
+                              }
+                            } catch (err) {
+                              setAdminPayoutError(
+                                err instanceof Error ? err.message : 'Unable to approve payout request.'
+                              );
+                            } finally {
+                              setIsMutatingAdminPayout(false);
+                            }
+                          }}
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isMutatingAdminPayout || req.status === 'CANCELLED'}
+                          onClick={async () => {
+                            setIsMutatingAdminPayout(true);
+                            setAdminPayoutError(null);
+                            try {
+                              const res = await cancelAdminPayoutRequest(req.id, 'Admin review cancellation');
+                              if (res.success && res.data) {
+                                setAdminPayouts((prev) =>
+                                  prev.map((item) => (item.id === req.id ? res.data! : item))
+                                );
+                                toast.success('Payout request cancelled.');
+                              }
+                            } catch (err) {
+                              setAdminPayoutError(
+                                err instanceof Error ? err.message : 'Unable to cancel payout request.'
+                              );
+                            } finally {
+                              setIsMutatingAdminPayout(false);
+                            }
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </Card>
         )}
 

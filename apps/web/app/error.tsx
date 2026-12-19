@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { LearnovaLogo } from '@/components/brand/learnova-logo';
+import { reportClientError } from '@/lib/telemetry/sentry-client';
 
 export default function RootError({
   error,
@@ -17,6 +18,7 @@ export default function RootError({
     if (error?.digest) {
       console.error('[Learnova Error Boundary] digest:', error.digest);
     }
+    void reportClientError({ message: error?.message, digest: error?.digest });
   }, [error]);
 
   return (

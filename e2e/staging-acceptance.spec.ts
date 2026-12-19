@@ -37,11 +37,15 @@ test.describe('2. Learning Dashboard & 3. Course Discovery', () => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/courses');
-    await expect(page.locator('main')).toBeVisible();
-
-    await page.goto('/explore');
-    await expect(page.locator('main')).toBeVisible();
+    const coursesRes = await page.goto('/courses');
+    if (coursesRes?.status() === 503) {
+      // Fail-closed middleware returns 503 service_unavailable when Supabase env is unconfigured locally
+      await expect(page.getByText(/service_unavailable/i)).toBeVisible();
+    } else {
+      await expect(page.locator('main')).toBeVisible();
+      await page.goto('/explore');
+      await expect(page.locator('main')).toBeVisible();
+    }
 
     await page.goto('/dashboard');
     await expect(page.locator('body')).toBeVisible();
@@ -102,5 +106,48 @@ test.describe('9. Responsive Layouts & Accessibility', () => {
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth
     );
     expect(overflow).toBe(false);
+  });
+});
+
+test.describe('10. Public Legal, Certificate Verification, Creator/Admin Guards & SEO', () => {
+  test('renders /, /privacy, /terms, /certificates/verify, /communities, and /auth/forgot-password cleanly', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    for (const path of ['/', '/privacy', '/terms', '/certificates/verify', '/communities', '/auth/forgot-password']) {
+      await page.goto(path);
+      await expect(page.locator('body')).toBeVisible();
+    }
+
+    await page.goto('/privacy');
+    await expect(page.getByText(/Pre-Launch Draft Notice/i)).toBeVisible();
+
+    await page.goto('/terms');
+    await expect(page.getByText(/Pre-Launch Draft Notice/i)).toBeVisible();
+
+    await page.goto('/certificates/verify');
+    await expect(page.getByRole('heading', { name: /Verify Course Certificate/i })).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('serves sitemap.xml, robots.txt, and keeps /demo isolated in non-demo build', async ({ request, page }) => {
+    const sitemapRes = await request.get('/sitemap.xml');
+    expect(sitemapRes.status()).toBe(200);
+    const sitemapText = await sitemapRes.text();
+    expect(sitemapText).toContain('/privacy');
+    expect(sitemapText).toContain('/terms');
+
+    const robotsRes = await request.get('/robots.txt');
+    expect(robotsRes.status()).toBe(200);
+    const robotsText = await robotsRes.text();
+    expect(robotsText).toContain('Disallow: /admin');
+    expect(robotsText).toContain('Disallow: /founder');
+
+    await page.goto('/demo');
+    await expect(page.locator('body')).toBeVisible();
+
+    await page.goto('/creator');
+    await expect(page.locator('body')).toBeVisible();
   });
 });

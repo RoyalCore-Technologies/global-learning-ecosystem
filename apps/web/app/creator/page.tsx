@@ -12,7 +12,15 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast';
 import { Skeleton, EmptyState, ErrorState } from '@/components/ui/feedback';
 import { apiClient, ApiError } from '@/lib/api-client';
-import { getCreatorEarnings, formatMonetaryAmount } from '@/lib/monetization';
+import {
+  getCreatorEarnings,
+  formatMonetaryAmount,
+  getCreatorPayoutRequests,
+  createCreatorPayoutDraft,
+  submitCreatorPayoutDraft,
+  cancelCreatorPayoutRequest,
+  type CreatorPayoutRequestRecord,
+} from '@/lib/monetization';
 import { useI18n } from '@/lib/i18n';
 import {
   getSupabaseBrowserClient,
@@ -76,6 +84,15 @@ function CreatorStudioContent() {
   const [applyPortfolioUrl, setApplyPortfolioUrl] = useState('');
   const [isSubmittingApply, setIsSubmittingApply] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+
+  // Draft Payout Requests State (P2.4 — payouts remain sandbox/disabled until PSP onboarding)
+  const [payoutRequests, setPayoutRequests] = useState<CreatorPayoutRequestRecord[]>([]);
+  const [isLoadingPayouts, setIsLoadingPayouts] = useState(false);
+  const [draftAmountMinor, setDraftAmountMinor] = useState('1000');
+  const [draftCurrency, setDraftCurrency] = useState('USD');
+  const [payoutActionError, setPayoutActionError] = useState<string | null>(null);
+  const [payoutActionSuccess, setPayoutActionSuccess] = useState<string | null>(null);
+  const [isMutatingPayout, setIsMutatingPayout] = useState(false);
 
   // New Course Modal State
   const [isNewCourseModalOpen, setIsNewCourseModalOpen] = useState(false);
@@ -193,11 +210,18 @@ function CreatorStudioContent() {
   // Fetch Creator Earnings: GET /api/v1/monetization/creator/earnings
   const fetchEarnings = useCallback(async () => {
     setIsLoadingEarnings(true);
+    setIsLoadingPayouts(true);
     setEarningsError(null);
     try {
-      const res = await getCreatorEarnings();
-      if (res.success && res.data) {
-        setCreatorEarnings(res.data);
+      const [res, draftsRes] = await Promise.allSettled([
+        getCreatorEarnings(),
+        getCreatorPayoutRequests(),
+      ]);
+      if (res.status === 'fulfilled' && res.value.success && res.value.data) {
+        setCreatorEarnings(res.value.data);
+      }
+      if (draftsRes.status === 'fulfilled' && draftsRes.value.success && Array.isArray(draftsRes.value.data)) {
+        setPayoutRequests(draftsRes.value.data);
       }
     } catch (err) {
       const apiErr = err as ApiError;
@@ -208,6 +232,7 @@ function CreatorStudioContent() {
       }
     } finally {
       setIsLoadingEarnings(false);
+      setIsLoadingPayouts(false);
     }
   }, []);
 
@@ -1016,6 +1041,182 @@ function CreatorStudioContent() {
                 <p className="text-xs text-muted-foreground italic py-2">
                   No previous disbursals recorded. Available earnings accumulate automatically towards the next scheduled settlement cycle.
                 </p>
+              )}
+            </Card>
+
+            {/* Draft Payout Requests (Sandbox / Server-Authoritative) */}
+            <Card variant="elevated" className="p-5 border-surface-border space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                    Draft Payout Requests
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {eligibility?.can_receive_payouts
+                      ? 'Create, submit, or cancel payout drafts.'
+                      : 'Payouts remain locked (can_receive_payouts=false) until provider, KYC, and tax onboarding complete.'}
+                  </p>
+                </div>
+                <Badge variant="outline">Sandbox Mode</Badge>
+              </div>
+
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setPayoutActionError(null);
+                  setPayoutActionSuccess(null);
+                  const parsedAmount = Number.parseInt(draftAmountMinor, 10);
+                  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+                    setPayoutActionError('Enter a valid positive minor-unit amount.');
+                    return;
+                  }
+                  setIsMutatingPayout(true);
+                  try {
+                    const created = await createCreatorPayoutDraft({
+                      amountMinor: parsedAmount,
+                      currency: draftCurrency.trim().toUpperCase() || 'USD',
+                    });
+                    if (created.success && created.data) {
+                      setPayoutRequests((prev) => [created.data!, ...prev]);
+                      setPayoutActionSuccess('Draft payout request created.');
+                    }
+                  } catch (err) {
+                    setPayoutActionError(
+                      err instanceof Error ? err.message : 'Unable to create draft payout request.'
+                    );
+                  } finally {
+                    setIsMutatingPayout(false);
+                  }
+                }}
+              >
+                <div>
+                  <label htmlFor="draft-amount-minor" className="block text-[11px] text-muted-foreground mb-1">
+                    Amount (minor units)
+                  </label>
+                  <input
+                    id="draft-amount-minor"
+                    type="number"
+                    min={1}
+                    value={draftAmountMinor}
+                    onChange={(e) => setDraftAmountMinor(e.target.value)}
+                    className="w-36 rounded-lg border border-surface-border bg-background px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="draft-currency" className="block text-[11px] text-muted-foreground mb-1">
+                    Currency
+                  </label>
+                  <input
+                    id="draft-currency"
+                    type="text"
+                    maxLength={3}
+                    value={draftCurrency}
+                    onChange={(e) => setDraftCurrency(e.target.value.toUpperCase())}
+                    className="w-24 rounded-lg border border-surface-border bg-background px-3 py-1.5 text-xs font-mono"
+                  />
+                </div>
+                <Button type="submit" size="sm" variant="outline" isLoading={isMutatingPayout}>
+                  Save Draft Request
+                </Button>
+              </form>
+
+              {payoutActionError && (
+                <p role="alert" className="text-xs text-rose-500">
+                  {payoutActionError}
+                </p>
+              )}
+              {payoutActionSuccess && (
+                <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">
+                  {payoutActionSuccess}
+                </p>
+              )}
+
+              {isLoadingPayouts ? (
+                <p className="text-xs text-muted-foreground">Loading payout requests…</p>
+              ) : payoutRequests.length === 0 ? (
+                <p className="text-xs text-muted-foreground italic">
+                  No draft or submitted payout requests yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {payoutRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-border px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-[11px] text-muted-foreground">{req.id}</span>
+                        <span className="font-mono font-semibold">
+                          {formatMonetaryAmount(req.amount_minor, req.currency, language)}
+                        </span>
+                        <Badge variant="outline">{req.status}</Badge>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {req.status === 'DRAFT' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            disabled={isMutatingPayout || !eligibility?.can_receive_payouts}
+                            onClick={async () => {
+                              setPayoutActionError(null);
+                              setPayoutActionSuccess(null);
+                              setIsMutatingPayout(true);
+                              try {
+                                const res = await submitCreatorPayoutDraft(req.id);
+                                if (res.success && res.data) {
+                                  setPayoutRequests((prev) =>
+                                    prev.map((item) => (item.id === req.id ? res.data! : item))
+                                  );
+                                  setPayoutActionSuccess('Payout draft submitted.');
+                                }
+                              } catch (err) {
+                                setPayoutActionError(
+                                  err instanceof Error ? err.message : 'Unable to submit payout draft.'
+                                );
+                              } finally {
+                                setIsMutatingPayout(false);
+                              }
+                            }}
+                          >
+                            Submit
+                          </Button>
+                        )}
+                        {(req.status === 'DRAFT' || req.status === 'PENDING' || req.status === 'SUBMITTED') && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isMutatingPayout}
+                            onClick={async () => {
+                              setPayoutActionError(null);
+                              setPayoutActionSuccess(null);
+                              setIsMutatingPayout(true);
+                              try {
+                                const res = await cancelCreatorPayoutRequest(req.id);
+                                if (res.success && res.data) {
+                                  setPayoutRequests((prev) =>
+                                    prev.map((item) => (item.id === req.id ? res.data! : item))
+                                  );
+                                  setPayoutActionSuccess('Payout request cancelled.');
+                                }
+                              } catch (err) {
+                                setPayoutActionError(
+                                  err instanceof Error ? err.message : 'Unable to cancel payout request.'
+                                );
+                              } finally {
+                                setIsMutatingPayout(false);
+                              }
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </Card>
           </div>

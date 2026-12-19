@@ -76,3 +76,81 @@ export async function getCreatorEarnings(): Promise<ApiResponse<CreatorEarningsS
 export async function getMyEntitlements(): Promise<ApiResponse<UserEntitlement>> {
   return apiClient<UserEntitlement>('monetization/entitlements/me');
 }
+
+export interface CreatorPayoutEligibilitySummary {
+  canReceivePayouts: boolean;
+  reason?: string;
+}
+
+export interface CreatorPayoutRequestRecord {
+  id: string;
+  amount_minor: number;
+  currency: string;
+  status: string;
+  created_at?: string;
+}
+
+export async function getCreatorPayoutEligibility(): Promise<
+  ApiResponse<CreatorPayoutEligibilitySummary>
+> {
+  return apiClient<CreatorPayoutEligibilitySummary>('monetization/creator/payouts/eligibility');
+}
+
+export async function getCreatorPayoutRequests(): Promise<
+  ApiResponse<CreatorPayoutRequestRecord[]>
+> {
+  return apiClient<CreatorPayoutRequestRecord[]>('monetization/creator/payouts');
+}
+
+export async function createCreatorPayoutDraft(params: {
+  amountMinor: number;
+  currency: string;
+}): Promise<ApiResponse<CreatorPayoutRequestRecord>> {
+  return apiClient<CreatorPayoutRequestRecord>('monetization/creator/payouts/draft', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function submitCreatorPayoutDraft(
+  payoutId: string
+): Promise<ApiResponse<CreatorPayoutRequestRecord>> {
+  return apiClient<CreatorPayoutRequestRecord>(
+    `monetization/creator/payouts/${encodeURIComponent(payoutId)}/submit`,
+    { method: 'POST' }
+  );
+}
+
+export async function cancelCreatorPayoutRequest(
+  payoutId: string
+): Promise<ApiResponse<CreatorPayoutRequestRecord>> {
+  return apiClient<CreatorPayoutRequestRecord>(
+    `monetization/creator/payouts/${encodeURIComponent(payoutId)}/cancel`,
+    { method: 'POST' }
+  );
+}
+
+export async function getAdminPayoutRequests(): Promise<
+  ApiResponse<CreatorPayoutRequestRecord[]>
+> {
+  return apiClient<CreatorPayoutRequestRecord[]>('monetization/admin/payouts');
+}
+
+export async function approveAdminPayoutRequest(
+  payoutId: string
+): Promise<ApiResponse<CreatorPayoutRequestRecord>> {
+  return apiClient<CreatorPayoutRequestRecord>(
+    `monetization/admin/payouts/${encodeURIComponent(payoutId)}/approve`,
+    { method: 'POST' }
+  );
+}
+
+export async function cancelAdminPayoutRequest(
+  payoutId: string,
+  reason: string
+): Promise<ApiResponse<CreatorPayoutRequestRecord>> {
+  return apiClient<CreatorPayoutRequestRecord>(
+    `monetization/admin/payouts/${encodeURIComponent(payoutId)}/cancel`,
+    { method: 'POST', body: JSON.stringify({ reason }) }
+  );
+}
