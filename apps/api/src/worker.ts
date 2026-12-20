@@ -7,6 +7,7 @@ import {
   validatePaymentEnvironment,
   validateRedisEnvironment,
 } from './config/env-validation.js';
+import { SentryTelemetryAdapter } from './adapters/telemetry.adapter.js';
 
 export function validateWorkerEnvironment(
   env: Record<string, string | undefined> = process.env,
@@ -74,9 +75,24 @@ export async function bootstrapWorker() {
 }
 
 if (process.env.NODE_ENV !== 'test') {
-  void bootstrapWorker().catch((err) => {
+  void bootstrapWorker().catch(async (err) => {
+    const message = err instanceof Error ? err.message : 'unknown worker startup error';
+    try {
+      const telemetry = new SentryTelemetryAdapter(
+        process.env.SENTRY_DSN,
+        process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development'
+      );
+      await telemetry.captureEvent({
+        message: `Worker fatal startup failure: ${message}`,
+        level: 'fatal',
+        environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
+        tags: { service: 'platform-worker', phase: 'bootstrap' },
+      });
+    } catch {
+      // Non-blocking telemetry fallback
+    }
     // eslint-disable-next-line no-console
-    console.error('[Platform Worker] Fatal startup failure:', err instanceof Error ? err.message : err);
+    console.error('[Platform Worker] Fatal startup failure:', message);
     process.exit(1);
   });
 }

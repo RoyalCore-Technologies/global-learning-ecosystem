@@ -10,6 +10,7 @@ export interface AuthenticatedUser {
   email?: string;
   dbRole: string; // Supabase JWT role, e.g. 'authenticated'
   role: UserRole; // Learnova application role, e.g. 'STUDENT', 'ADMIN'
+  aal?: string; // Supabase Authenticator Assurance Level ('aal1' | 'aal2')
   app_metadata: Record<string, unknown>;
 }
 
@@ -20,6 +21,7 @@ export interface SupabaseJwtPayload {
   iss?: string;
   aud?: string | string[];
   exp?: number;
+  aal?: string;
   app_metadata?: {
     role?: UserRole;
     [key: string]: unknown;
@@ -219,6 +221,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       email: payload.email,
       dbRole,
       role: appRole,
+      aal: typeof payload.aal === 'string' ? payload.aal : undefined,
       app_metadata: payload.app_metadata || {},
     };
   }

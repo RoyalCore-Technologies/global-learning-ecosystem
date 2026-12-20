@@ -74,11 +74,13 @@ export class ProfilesService {
 
     return {
       ...profile,
+      is_founder: profile.role === 'FOUNDER',
+      founder_badge: profile.role === 'FOUNDER' ? 'FOUNDER' : undefined,
       follower_count: followersRes.count || 0,
       following_count: followingRes.count || 0,
       posts_count: postsRes.count || 0,
       is_following: isFollowing,
-    } as unknown as Profile & { is_following?: boolean };
+    } as unknown as Profile & { is_following?: boolean; is_founder?: boolean; founder_badge?: string };
   }
 
   /**

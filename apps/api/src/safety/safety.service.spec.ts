@@ -252,7 +252,7 @@ describe('SafetyService', () => {
           return {
             insert: vi.fn().mockImplementation((payload) => {
               expect(payload.action).toBe('OFFICER_CORRECTED_USER_AGE');
-              expect(payload.performed_by).toBe(officerId);
+              expect(payload.actor_id).toBe(officerId);
               expect(payload.entity_id).toBe(targetUserId);
               return Promise.resolve({ error: null });
             }),

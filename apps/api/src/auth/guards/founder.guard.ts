@@ -9,6 +9,7 @@ import {
 import { UserRole } from '@platform/types';
 import { DatabaseService } from '../../database/database.service.js';
 import type { AuthenticatedUser } from '../jwt.strategy.js';
+import { isFounderMfaSatisfied, isPinnedFounderUser } from '../founder-pin.util.js';
 
 /**
  * Server-authoritative exclusive Founder Master guard.
@@ -34,9 +35,16 @@ export class FounderGuard implements CanActivate {
       throw new UnauthorizedException('Authentication required for Founder access.');
     }
 
-    const pinnedFounderId = process.env.FOUNDER_USER_ID?.trim();
-    if (pinnedFounderId && user.id !== pinnedFounderId) {
-      throw new ForbiddenException('Access Denied: Exclusive Founder privileges required.');
+    if (!isPinnedFounderUser(user.id)) {
+      throw new ForbiddenException(
+        'Access Denied: Valid FOUNDER_USER_ID identity pin is required for Founder access.'
+      );
+    }
+
+    if (!isFounderMfaSatisfied(user)) {
+      throw new ForbiddenException(
+        'Access Denied: Verified multi-factor authentication (aal2) is required for Founder access.'
+      );
     }
 
     try {

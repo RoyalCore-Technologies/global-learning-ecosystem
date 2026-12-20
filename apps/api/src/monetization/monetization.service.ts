@@ -21,6 +21,7 @@ import {
   CreatorEarningsSummary,
 } from '@platform/types';
 import { DatabaseService } from '../database/database.service.js';
+import { isPinnedFounderUser } from '../auth/founder-pin.util.js';
 import { PaymentAdapterRegistry } from './adapters/payment-adapter.registry.js';
 import { WebhookVerificationContext } from './adapters/payment-provider.adapter.js';
 import { CreatorEligibilityService } from '../creator-eligibility/creator-eligibility.service.js';
@@ -794,10 +795,42 @@ export class MonetizationService {
     return data as UserEntitlement;
   }
 
+  private async isVerifiedFounder(userId: string): Promise<boolean> {
+    if (!isPinnedFounderUser(userId)) {
+      return false;
+    }
+
+    const db = this.databaseService.getAdminClient();
+    const { data: profile, error } = await db
+      .from('profiles')
+      .select('role, is_banned, is_tombstoned')
+      .eq('id', userId)
+      .maybeSingle();
+
+    return Boolean(
+      !error &&
+        profile &&
+        profile.role === 'FOUNDER' &&
+        !profile.is_banned &&
+        !profile.is_tombstoned
+    );
+  }
+
   /**
    * Retrieves the authoritative entitlement for an authenticated user.
    */
   async getUserEntitlement(userId: string): Promise<UserEntitlement> {
+    if (await this.isVerifiedFounder(userId)) {
+      return {
+        id: 'founder-permanent-enterprise',
+        user_id: userId,
+        tier: 'ENTERPRISE',
+        features: TIER_ENTITLEMENT_FEATURES.ENTERPRISE,
+        status: 'ACTIVE',
+        updated_at: new Date().toISOString(),
+      };
+    }
+
     const db = this.databaseService.getAdminClient();
 
     const { data, error } = await db
@@ -1064,6 +1097,10 @@ export class MonetizationService {
    * 3. The user has a verified SUCCEEDED one-time payment transaction for this specific course.
    */
   async verifyCourseAccessEntitlement(userId: string, courseId: string): Promise<boolean> {
+    if (await this.isVerifiedFounder(userId)) {
+      return true;
+    }
+
     const db = this.databaseService.getAdminClient();
 
     // 1. Check user entitlement tier

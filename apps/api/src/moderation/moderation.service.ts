@@ -202,14 +202,14 @@ export class ModerationService {
    * Submits an abuse, harassment, safety, or academic misconduct report.
    * Enforces deduplication, self-reporting prohibitions, and automatic child safety escalation heuristics.
    */
-  async createReport(reporterId: string, dto: CreateReportDto): Promise<Report> {
+  async createReport(reporterId: string, dto: CreateReportDto, accessToken?: string): Promise<Report> {
     if (dto.target_type === 'USER' && dto.target_id === reporterId) {
       throw new BadRequestException('Scholars cannot file reports against their own account.');
     }
 
     this.assertReportRateLimit(reporterId);
 
-    const client = this.databaseService.getClient();
+    const client = this.databaseService.getClient(accessToken);
     const adminClient = this.databaseService.getAdminClient();
 
     // Check for existing pending report from this reporter
@@ -337,8 +337,8 @@ export class ModerationService {
         action: 'CHILD_SAFETY_REPORT_FILED',
         entity_type: dto.target_type,
         entity_id: dto.target_id,
-        performed_by: reporterId,
-        payload: {
+        actor_id: reporterId,
+        metadata: {
           report_id: newReport.id,
           severity,
           auto_escalated: hasUrgentKeyword,
@@ -358,9 +358,10 @@ export class ModerationService {
     limit: number = 20,
     filters?: ReportsQueueFilter,
     callerId?: string,
-    isChildSafetyOfficer?: boolean
+    isChildSafetyOfficer?: boolean,
+    accessToken?: string
   ): Promise<{ data: Report[]; total: number; page: number; limit: number }> {
-    const client = this.databaseService.getClient();
+    const client = this.databaseService.getClient(accessToken);
     const { page: safePage, limit: safeLimit, from, to } = normalizePagination(page, limit, 20, 50);
 
     let query = client
@@ -418,8 +419,13 @@ export class ModerationService {
   /**
    * Retrieves single report by ID with strict child safety authorization and reporter redaction.
    */
-  async getReportById(reportId: string, callerId: string, isChildSafetyOfficer: boolean): Promise<Report> {
-    const client = this.databaseService.getClient();
+  async getReportById(
+    reportId: string,
+    callerId: string,
+    isChildSafetyOfficer: boolean,
+    accessToken?: string
+  ): Promise<Report> {
+    const client = this.databaseService.getClient(accessToken);
 
     const { data: report, error } = await client
       .from('reports')
@@ -454,9 +460,10 @@ export class ModerationService {
   async assignSpecialist(
     reportId: string,
     specialistId: string,
-    assignerId: string
+    assignerId: string,
+    accessToken?: string
   ): Promise<Report> {
-    const client = this.databaseService.getClient();
+    const client = this.databaseService.getClient(accessToken);
 
     const { data: report, error: findErr } = await client
       .from('reports')
@@ -512,8 +519,8 @@ export class ModerationService {
       action: 'ASSIGN_REPORT_SPECIALIST',
       entity_type: report.target_type,
       entity_id: report.target_id,
-      performed_by: assignerId,
-      payload: {
+      actor_id: assignerId,
+      metadata: {
         report_id: reportId,
         specialist_id: specialistId,
       },
@@ -530,9 +537,10 @@ export class ModerationService {
     reportId: string,
     moderatorId: string,
     dto: ResolveReportDto,
-    isChildSafetyOfficer?: boolean
+    isChildSafetyOfficer?: boolean,
+    accessToken?: string
   ): Promise<Report> {
-    const client = this.databaseService.getClient();
+    const client = this.databaseService.getClient(accessToken);
 
     const { data: report, error: findErr } = await client
       .from('reports')
@@ -609,8 +617,8 @@ export class ModerationService {
             action: 'FORENSIC_EVIDENCE_SNAPSHOT',
             entity_type: 'MESSAGE',
             entity_id: originalMessage.id,
-            performed_by: moderatorId,
-            payload: {
+            actor_id: moderatorId,
+            metadata: {
               report_id: reportId,
               conversation_id: originalMessage.conversation_id,
               sender_id: originalMessage.sender_id,
@@ -649,8 +657,8 @@ export class ModerationService {
             action: 'FORENSIC_EVIDENCE_SNAPSHOT',
             entity_type: 'COMMENT',
             entity_id: originalComment.id,
-            performed_by: moderatorId,
-            payload: {
+            actor_id: moderatorId,
+            metadata: {
               report_id: reportId,
               original_content: originalComment.content,
               author_id: originalComment.author_id,
@@ -708,8 +716,8 @@ export class ModerationService {
       action: 'RESOLVE_MODERATION_REPORT',
       entity_type: report.target_type,
       entity_id: report.target_id,
-      performed_by: moderatorId,
-      payload: {
+      actor_id: moderatorId,
+      metadata: {
         report_id: reportId,
         status: dto.status,
         action: dto.action || 'NONE',
@@ -894,16 +902,40 @@ export class ModerationService {
   }
 
   /**
+   * Lists resolved moderation enforcement decisions affecting the authenticated user (for appeals).
+   * Strips reporter identity and excludes reports submitted by the caller.
+   */
+  async getMyEnforcementActions(userId: string, accessToken?: string): Promise<Report[]> {
+    const client = this.databaseService.getClient(accessToken);
+    const { data, error } = await client
+      .from('reports')
+      .select('id, target_type, target_id, category, reason, status, appeal_status, appeal_reason, appeal_decision_notes, created_at, resolved_at, reporter_id')
+      .eq('target_type', 'USER')
+      .eq('target_id', userId)
+      .eq('status', 'RESOLVED')
+      .neq('reporter_id', userId)
+      .order('resolved_at', { ascending: false })
+      .limit(50);
+
+    if (error) {
+      this.logger.error(`Failed to retrieve enforcement actions: ${error.message}`);
+      throw new InternalServerErrorException('Failed to retrieve enforcement decisions.');
+    }
+
+    return (data || []).map((r) => this.sanitizeReportForViewer(r, { viewerId: userId }));
+  }
+
+  /**
    * Retrieves preserved forensic evidence snapshot for authorized Child Safety Officers only.
    */
-  async getForensicEvidence(reportId: string, officerId: string): Promise<Record<string, unknown>> {
-    const client = this.databaseService.getClient();
+  async getForensicEvidence(reportId: string, officerId: string, accessToken?: string): Promise<Record<string, unknown>> {
+    const client = this.databaseService.getClient(accessToken);
 
     const { data: evidenceLog, error } = await client
       .from('system_audit_logs')
       .select('*')
       .eq('action', 'FORENSIC_EVIDENCE_SNAPSHOT')
-      .filter('payload->>report_id', 'eq', reportId)
+      .filter('metadata->>report_id', 'eq', reportId)
       .maybeSingle();
 
     if (error || !evidenceLog) {
@@ -915,12 +947,12 @@ export class ModerationService {
       action: 'FORENSIC_EVIDENCE_ACCESSED',
       entity_type: 'REPORT',
       entity_id: reportId,
-      performed_by: officerId,
-      payload: {
+      actor_id: officerId,
+      metadata: {
         timestamp: new Date().toISOString(),
       },
     });
 
-    return evidenceLog.payload as Record<string, unknown>;
+    return evidenceLog.metadata as Record<string, unknown>;
   }
 }

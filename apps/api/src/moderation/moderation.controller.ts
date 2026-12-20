@@ -6,12 +6,14 @@ import {
   Param,
   Body,
   Query,
+  Req,
   UseGuards,
   ParseIntPipe,
   ParseUUIDPipe,
   DefaultValuePipe,
   Inject,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ModerationService } from './moderation.service.js';
@@ -20,6 +22,7 @@ import { AppealReportDto, ResolveReportDto, ReviewAppealDto } from './dto/resolv
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { AdminGuard } from './guards/admin.guard.js';
 import { ChildSafetyOfficerGuard } from './guards/child-safety-officer.guard.js';
+import { AllowPinnedFounder } from '../auth/founder-pin.util.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { DatabaseService } from '../database/database.service.js';
 import type { AuthenticatedUser } from '../auth/jwt.strategy.js';
@@ -32,6 +35,14 @@ export class ModerationController {
     @Inject(ModerationService) private readonly moderationService: ModerationService,
     @Inject(DatabaseService) private readonly databaseService: DatabaseService
   ) {}
+
+  private extractBearerToken(req?: Request): string | undefined {
+    const authHeader = req?.headers?.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      return authHeader.substring(7).trim();
+    }
+    return undefined;
+  }
 
   private async isUserChildSafetyOfficer(userId: string): Promise<boolean> {
     const client = this.databaseService.getAdminClient();
@@ -64,9 +75,14 @@ export class ModerationController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async createReport(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreateReportDto
+    @Body() dto: CreateReportDto,
+    @Req() req?: Request
   ) {
-    const report = await this.moderationService.createReport(user.id, dto);
+    const report = await this.moderationService.createReport(
+      user.id,
+      dto,
+      this.extractBearerToken(req)
+    );
     return {
       success: true,
       data: report,
@@ -76,6 +92,7 @@ export class ModerationController {
 
   @Get()
   @UseGuards(JwtAuthGuard, AdminGuard)
+  @AllowPinnedFounder('MODERATION_READ')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get active moderation report queue' })
   @ApiQuery({ name: 'page', required: false, type: Number })
@@ -93,7 +110,8 @@ export class ModerationController {
     @Query('status') status?: ReportStatus,
     @Query('severity') severity?: SafetyReportSeverity,
     @Query('is_child_safety_alert') isChildSafetyAlert?: string,
-    @Query('assigned_specialist_id') assignedSpecialistId?: string
+    @Query('assigned_specialist_id') assignedSpecialistId?: string,
+    @Req() req?: Request
   ) {
     // SEC-P2-01: CSO status requires explicit is_child_safety_officer verification (no general admin bypass)
     const isCSO = await this.isUserChildSafetyOfficer(user.id);
@@ -110,7 +128,8 @@ export class ModerationController {
         assigned_specialist_id: assignedSpecialistId,
       },
       user.id,
-      isCSO
+      isCSO,
+      this.extractBearerToken(req)
     );
     return {
       success: true,
@@ -129,7 +148,8 @@ export class ModerationController {
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
     @Query('status') status?: ReportStatus,
-    @Query('severity') severity?: SafetyReportSeverity
+    @Query('severity') severity?: SafetyReportSeverity,
+    @Req() req?: Request
   ) {
     const result = await this.moderationService.getReportsQueue(
       page,
@@ -140,7 +160,8 @@ export class ModerationController {
         is_child_safety_alert: true,
       },
       user.id,
-      true
+      true,
+      this.extractBearerToken(req)
     );
     return {
       success: true,
@@ -150,12 +171,13 @@ export class ModerationController {
 
   @Get('telemetry')
   @UseGuards(JwtAuthGuard, AdminGuard)
+  @AllowPinnedFounder('MODERATION_READ')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get platform operational telemetry counts (Admin only)' })
   @ApiResponse({ status: 200, description: 'Telemetry counts retrieved' })
   @ApiResponse({ status: 403, description: 'Forbidden: Admin access required' })
-  async getTelemetry() {
-    const client = this.databaseService.getClient();
+  async getTelemetry(@Req() req?: Request) {
+    const client = this.databaseService.getClient(this.extractBearerToken(req));
 
     const [profilesRes, coursesRes, communitiesRes, pendingReportsRes] = await Promise.all([
       client.from('profiles').select('id', { count: 'exact', head: true }),
@@ -181,6 +203,7 @@ export class ModerationController {
 
   @Get(':id')
   @UseGuards(JwtAuthGuard, AdminGuard)
+  @AllowPinnedFounder('MODERATION_READ')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get report by ID with strict child safety authorization' })
   @ApiResponse({ status: 200, description: 'Report retrieved' })
@@ -188,10 +211,16 @@ export class ModerationController {
   @ApiResponse({ status: 404, description: 'Report not found' })
   async getReportById(
     @Param('id') reportId: string,
-    @CurrentUser() user: AuthenticatedUser
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req?: Request
   ) {
     const isCSO = await this.isUserChildSafetyOfficer(user.id);
-    const report = await this.moderationService.getReportById(reportId, user.id, isCSO);
+    const report = await this.moderationService.getReportById(
+      reportId,
+      user.id,
+      isCSO,
+      this.extractBearerToken(req)
+    );
     return {
       success: true,
       data: report,
@@ -207,9 +236,14 @@ export class ModerationController {
   @ApiResponse({ status: 404, description: 'Evidence not found' })
   async getForensicEvidence(
     @Param('id') reportId: string,
-    @CurrentUser() user: AuthenticatedUser
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req?: Request
   ) {
-    const evidence = await this.moderationService.getForensicEvidence(reportId, user.id);
+    const evidence = await this.moderationService.getForensicEvidence(
+      reportId,
+      user.id,
+      this.extractBearerToken(req)
+    );
     return {
       success: true,
       data: evidence,
@@ -226,12 +260,14 @@ export class ModerationController {
   async assignSpecialist(
     @Param('id', ParseUUIDPipe) reportId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body('specialist_id', ParseUUIDPipe) specialistId: string
+    @Body('specialist_id', ParseUUIDPipe) specialistId: string,
+    @Req() req?: Request
   ) {
     const updated = await this.moderationService.assignSpecialist(
       reportId,
       specialistId,
-      user.id
+      user.id,
+      this.extractBearerToken(req)
     );
     return {
       success: true,
@@ -242,6 +278,7 @@ export class ModerationController {
 
   @Patch(':id/resolve')
   @UseGuards(JwtAuthGuard, AdminGuard)
+  @AllowPinnedFounder('MODERATION_RESOLVE')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Resolve a moderation report with auditable action' })
   @ApiResponse({ status: 200, description: 'Report resolved successfully' })
@@ -250,14 +287,16 @@ export class ModerationController {
   async resolveReport(
     @Param('id') reportId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: ResolveReportDto
+    @Body() dto: ResolveReportDto,
+    @Req() req?: Request
   ) {
     const isCSO = await this.isUserChildSafetyOfficer(user.id);
     const resolved = await this.moderationService.resolveReport(
       reportId,
       user.id,
       dto,
-      isCSO
+      isCSO,
+      this.extractBearerToken(req)
     );
     return {
       success: true,
@@ -272,6 +311,18 @@ export class ModerationController {
   @ApiOperation({ summary: 'Track status of safety reports submitted by the authenticated reporter' })
   async getMySubmittedReports(@CurrentUser() user: AuthenticatedUser) {
     const data = await this.moderationService.getMyReports(user.id);
+    return { success: true, data };
+  }
+
+  @Get('me/enforcement')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'List resolved enforcement decisions affecting the authenticated user for appeals' })
+  async getMyEnforcementActions(@CurrentUser() user: AuthenticatedUser, @Req() req?: Request) {
+    const data = await this.moderationService.getMyEnforcementActions(
+      user.id,
+      this.extractBearerToken(req)
+    );
     return { success: true, data };
   }
 
@@ -290,6 +341,7 @@ export class ModerationController {
 
   @Patch(':id/appeal/review')
   @UseGuards(JwtAuthGuard, AdminGuard)
+  @AllowPinnedFounder('MODERATION_RESOLVE')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Review an appeal with a distinct authorized reviewer (no self-review)' })
   async reviewAppeal(

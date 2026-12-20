@@ -609,6 +609,10 @@ export class AiService {
     dto: AssessmentCheckRequestDto,
     accessToken?: string
   ): Promise<AssessmentCheckResponseDto> {
+    if (this.safetyPolicyService) {
+      await this.safetyPolicyService.assertCanPerformAction(userId, 'ACCESS_AI_ASSISTANT');
+    }
+
     const client = this.databaseService.getClient(accessToken);
     const authorizedContext = await this.resolveAuthorizedContext(client, userId, dto.context);
 

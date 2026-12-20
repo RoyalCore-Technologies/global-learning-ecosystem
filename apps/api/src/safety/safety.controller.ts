@@ -53,8 +53,8 @@ export class SafetyController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get current user safety settings, age bracket, and messaging permissions' })
   @ApiResponse({ status: 200, description: 'Safety settings retrieved successfully' })
-  async getMySafetySettings(@CurrentUser() user: AuthenticatedUser) {
-    const settings = await this.safetyService.getMySafetySettings(user.id);
+  async getMySafetySettings(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const settings = await this.safetyService.getMySafetySettings(user.id, this.extractBearerToken(req));
     return {
       success: true,
       data: settings,
@@ -116,12 +116,14 @@ export class SafetyController {
   @ApiResponse({ status: 400, description: 'Invalid request or self-consent attempt' })
   async requestConsent(
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
     @Body() dto: CreateGuardianConsentDto
   ) {
     const result = await this.safetyService.requestGuardianConsent(
       user.id,
       dto,
-      user.email
+      user.email,
+      this.extractBearerToken(req)
     );
     return {
       success: true,
@@ -188,9 +190,14 @@ export class SafetyController {
   @ApiResponse({ status: 403, description: 'Forbidden' })
   async getApprovedContacts(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('childId', ParseUUIDPipe) childId: string
+    @Param('childId', ParseUUIDPipe) childId: string,
+    @Req() req: Request
   ) {
-    const contacts = await this.safetyService.getApprovedContacts(user.id, childId);
+    const contacts = await this.safetyService.getApprovedContacts(
+      user.id,
+      childId,
+      this.extractBearerToken(req)
+    );
     return {
       success: true,
       data: contacts,
@@ -231,12 +238,14 @@ export class SafetyController {
   async removeApprovedContact(
     @CurrentUser() user: AuthenticatedUser,
     @Param('childId') childId: string,
-    @Param('contactId') contactId: string
+    @Param('contactId') contactId: string,
+    @Req() req: Request
   ) {
     const result = await this.safetyService.removeApprovedContact(
       user.id,
       childId,
-      contactId
+      contactId,
+      this.extractBearerToken(req)
     );
     return result;
   }
@@ -248,9 +257,14 @@ export class SafetyController {
   @ApiResponse({ status: 201, description: 'Privacy request recorded' })
   async submitPrivacyRequest(
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
     @Body() dto: InitiatePrivacyRequestDto
   ) {
-    const request = await this.safetyService.submitPrivacyRequest(user.id, dto);
+    const request = await this.safetyService.submitPrivacyRequest(
+      user.id,
+      dto,
+      this.extractBearerToken(req)
+    );
     return {
       success: true,
       data: request,
@@ -270,9 +284,14 @@ export class SafetyController {
   @ApiResponse({ status: 404, description: 'Request not found' })
   async cancelPrivacyRequest(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') requestId: string
+    @Param('id') requestId: string,
+    @Req() req: Request
   ) {
-    const result = await this.safetyService.cancelPrivacyRequest(user.id, requestId);
+    const result = await this.safetyService.cancelPrivacyRequest(
+      user.id,
+      requestId,
+      this.extractBearerToken(req)
+    );
     return result;
   }
 
@@ -281,8 +300,11 @@ export class SafetyController {
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'List user statutory privacy requests' })
   @ApiResponse({ status: 200, description: 'Privacy requests retrieved' })
-  async getMyPrivacyRequests(@CurrentUser() user: AuthenticatedUser) {
-    const requests = await this.safetyService.getMyPrivacyRequests(user.id);
+  async getMyPrivacyRequests(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const requests = await this.safetyService.getMyPrivacyRequests(
+      user.id,
+      this.extractBearerToken(req)
+    );
     return {
       success: true,
       data: requests,

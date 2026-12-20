@@ -67,8 +67,8 @@ export class SafetyService {
   /**
    * Retrieves current user safety settings, merging profiles and profile_safety_settings.
    */
-  async getMySafetySettings(userId: string): Promise<UserSafetySettingsResponse> {
-    const client = this.databaseService.getClient();
+  async getMySafetySettings(userId: string, accessToken?: string): Promise<UserSafetySettingsResponse> {
+    const client = this.databaseService.getClient(accessToken);
 
     const [profileRes, safetyRes] = await Promise.all([
       client
@@ -278,8 +278,8 @@ export class SafetyService {
       action: 'OFFICER_CORRECTED_USER_AGE',
       entity_type: 'USER',
       entity_id: targetUserId,
-      performed_by: officerId,
-      payload: {
+      actor_id: officerId,
+      metadata: {
         birth_year_month: birthYearMonth,
         age_bracket: calculatedBracket,
         assurance_level: verifiedLevel,
@@ -296,13 +296,14 @@ export class SafetyService {
   async requestGuardianConsent(
     childId: string,
     dto: CreateGuardianConsentDto,
-    childEmail?: string
+    childEmail?: string,
+    accessToken?: string
   ): Promise<{ consent_id: string; guardian_email: string; status: string; expires_at: string }> {
     if (childEmail && dto.guardian_email.toLowerCase().trim() === childEmail.toLowerCase().trim()) {
       throw new BadRequestException('Security Violation: Minor cannot serve as their own guardian.');
     }
 
-    const client = this.databaseService.getClient();
+    const client = this.databaseService.getClient(accessToken);
 
     // Verify child profile exists and is a minor or unverified
     const { data: childProfile, error: childErr } = await client
@@ -560,8 +561,8 @@ export class SafetyService {
   /**
    * Retrieves approved contacts for a ward (accessible by child or guardian).
    */
-  async getApprovedContacts(callerId: string, childId: string): Promise<GuardianApprovedContact[]> {
-    const client = this.databaseService.getClient();
+  async getApprovedContacts(callerId: string, childId: string, accessToken?: string): Promise<GuardianApprovedContact[]> {
+    const client = this.databaseService.getClient(accessToken);
 
     if (callerId !== childId) {
       const { data: safetySettings } = await client
@@ -715,9 +716,10 @@ export class SafetyService {
   async removeApprovedContact(
     guardianUserId: string,
     childId: string,
-    contactId: string
+    contactId: string,
+    accessToken?: string
   ): Promise<{ success: boolean; message: string }> {
-    const client = this.databaseService.getClient();
+    const client = this.databaseService.getClient(accessToken);
 
     // Verify guardian authority
     const { data: safetySettings } = await client
@@ -753,9 +755,10 @@ export class SafetyService {
    */
   async submitPrivacyRequest(
     userId: string,
-    dto: InitiatePrivacyRequestDto
+    dto: InitiatePrivacyRequestDto,
+    accessToken?: string
   ): Promise<UserPrivacyRequest> {
-    const client = this.databaseService.getClient();
+    const client = this.databaseService.getClient(accessToken);
 
     // Deduplication check: prevent concurrent duplicate requests
     const { data: existingPending } = await client
@@ -799,8 +802,8 @@ export class SafetyService {
   /**
    * Cancels a pending privacy request during the cooling-off period.
    */
-  async cancelPrivacyRequest(userId: string, requestId: string): Promise<{ success: boolean; message: string }> {
-    const client = this.databaseService.getClient();
+  async cancelPrivacyRequest(userId: string, requestId: string, accessToken?: string): Promise<{ success: boolean; message: string }> {
+    const client = this.databaseService.getClient(accessToken);
 
     const { data: request, error: findErr } = await client
       .from('user_privacy_requests')
@@ -836,8 +839,8 @@ export class SafetyService {
   /**
    * Retrieves all privacy requests for the authenticated user.
    */
-  async getMyPrivacyRequests(userId: string): Promise<UserPrivacyRequest[]> {
-    const client = this.databaseService.getClient();
+  async getMyPrivacyRequests(userId: string, accessToken?: string): Promise<UserPrivacyRequest[]> {
+    const client = this.databaseService.getClient(accessToken);
 
     const { data: requests, error } = await client
       .from('user_privacy_requests')

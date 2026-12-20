@@ -130,7 +130,7 @@ describe('ModerationService (P3 Phase 2 Remediation)', () => {
       expect(auditInsertMock).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'CHILD_SAFETY_REPORT_FILED',
-          performed_by: 'reporter-1',
+          actor_id: 'reporter-1',
         })
       );
     });
@@ -346,10 +346,10 @@ describe('ModerationService (P3 Phase 2 Remediation)', () => {
         created_at: '2026-11-15T00:00:00Z',
       };
 
-      const auditInsertMock = vi.fn().mockImplementation((payload) => {
-        if (payload.action === 'FORENSIC_EVIDENCE_SNAPSHOT') {
-          expect(payload.payload.original_content).toBe('Dangerous predatory text that must be preserved for police');
-          expect(payload.payload.report_id).toBe('rep-msg-1');
+      const auditInsertMock = vi.fn().mockImplementation((entry) => {
+        if (entry.action === 'FORENSIC_EVIDENCE_SNAPSHOT') {
+          expect(entry.metadata.original_content).toBe('Dangerous predatory text that must be preserved for police');
+          expect(entry.metadata.report_id).toBe('rep-msg-1');
           return {
             select: vi.fn().mockReturnValue({
               single: vi.fn().mockResolvedValue({ data: { id: 'audit-log-1' }, error: null }),
