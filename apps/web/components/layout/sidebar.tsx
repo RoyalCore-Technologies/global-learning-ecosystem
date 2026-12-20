@@ -125,7 +125,16 @@ export function Sidebar({
     },
   ];
 
-  if (user?.role === 'ADMIN') {
+  if (user?.role === 'FOUNDER') {
+    secondaryNav.push({
+      label: 'Founder Console',
+      href: '/founder',
+      icon: ShieldAlert,
+      badge: 'FOUNDER',
+    });
+  }
+
+  if (user?.role === 'ADMIN' || user?.role === 'FOUNDER') {
     secondaryNav.push({
       label: t('shell.adminConsole'),
       href: '/admin',

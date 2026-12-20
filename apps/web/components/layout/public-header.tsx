@@ -43,6 +43,12 @@ export function PublicHeader() {
         <Link href="/pricing" className="hover:text-foreground transition-colors">
           {t('nav.pricing')}
         </Link>
+        <Link href="/privacy" className="hover:text-foreground transition-colors">
+          Privacy
+        </Link>
+        <Link href="/terms" className="hover:text-foreground transition-colors">
+          Terms
+        </Link>
         <Link
           href="/ai-assistant"
           className="hover:text-brand-violet-600 dark:hover:text-brand-violet-300 flex items-center gap-1 transition-colors"
@@ -126,6 +132,20 @@ export function PublicHeader() {
             className="block px-3 py-2.5 rounded-xl text-sm font-medium text-foreground hover:bg-surface-subtle"
           >
             {t('nav.pricing')}
+          </Link>
+          <Link
+            href="/privacy"
+            onClick={() => setMobileOpen(false)}
+            className="block px-3 py-2.5 rounded-xl text-sm font-medium text-foreground hover:bg-surface-subtle"
+          >
+            Privacy Policy
+          </Link>
+          <Link
+            href="/terms"
+            onClick={() => setMobileOpen(false)}
+            className="block px-3 py-2.5 rounded-xl text-sm font-medium text-foreground hover:bg-surface-subtle"
+          >
+            Terms of Service
           </Link>
           <Link
             href="/demo"

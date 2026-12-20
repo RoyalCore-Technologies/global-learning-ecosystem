@@ -181,6 +181,24 @@ export default function HomePage() {
           <Link href="/pricing" className="hover:text-foreground transition-colors">
             {t('nav.pricing')}
           </Link>
+          <Link href="/about" className="hover:text-foreground transition-colors">
+            About
+          </Link>
+          <Link href="/support" className="hover:text-foreground transition-colors">
+            Support
+          </Link>
+          <Link href="/contact" className="hover:text-foreground transition-colors">
+            Contact
+          </Link>
+          <Link href="/privacy" className="hover:text-foreground transition-colors">
+            Privacy Policy
+          </Link>
+          <Link href="/terms" className="hover:text-foreground transition-colors">
+            Terms of Service
+          </Link>
+          <Link href="/cookies" className="hover:text-foreground transition-colors">
+            Cookies
+          </Link>
           <Link href="/dashboard" className="hover:text-foreground transition-colors">
             {t('nav.dashboard')}
           </Link>

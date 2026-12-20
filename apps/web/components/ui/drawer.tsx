@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useId } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { getFocusableElements, handleModalKeyDown } from './focus-trap';
 
 export interface DrawerProps {
   isOpen: boolean;
@@ -27,12 +28,12 @@ export function Drawer({
 }: DrawerProps) {
   const titleId = useId();
   const descId = useId();
+  const drawerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+      handleModalKeyDown(e, drawerRef.current, onClose);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -42,8 +43,18 @@ export function Drawer({
     if (!isOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const timer = setTimeout(() => {
+      const container = drawerRef.current;
+      if (!container) return;
+      const focusable = getFocusableElements(container);
+      (focusable[0] ?? container).focus();
+    }, 10);
+
     return () => {
+      clearTimeout(timer);
       document.body.style.overflow = prev;
+      previousFocus?.focus?.();
     };
   }, [isOpen]);
 
@@ -63,12 +74,14 @@ export function Drawer({
         aria-hidden="true"
       />
       <div
+        ref={drawerRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         aria-describedby={description ? descId : undefined}
+        tabIndex={-1}
         className={cn(
-          'fixed z-10 flex flex-col bg-surface-card border-surface-border text-foreground shadow-2xl',
+          'fixed z-10 flex flex-col bg-surface-card border-surface-border text-foreground shadow-2xl focus:outline-none',
           panelPosition,
           className
         )}

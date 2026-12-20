@@ -59,13 +59,24 @@ export default function SafetySettingsPage() {
       created_at?: string;
     }>
   >([]);
+  const [enforcementActions, setEnforcementActions] = useState<
+    Array<{
+      id: string;
+      reason?: string;
+      category?: string;
+      status: string;
+      appeal_status?: string;
+      appeal_decision_notes?: string;
+      created_at?: string;
+    }>
+  >([]);
   const [appealDrafts, setAppealDrafts] = useState<Record<string, string>>({});
 
   const fetchSafetyData = useCallback(async () => {
     try {
       setLoading(true);
       setErrorMessage(null);
-      const [settingsRes, requestsRes, policyRes, blocksRes, reportsRes] = await Promise.all([
+      const [settingsRes, requestsRes, policyRes, blocksRes, reportsRes, enforcementRes] = await Promise.all([
         apiClient<UserSafetySettingsResponse>('safety/me'),
         apiClient<UserPrivacyRequest[]>('safety/privacy-requests'),
         apiClient<SafetyPolicyEvaluation>('safety/policy/capabilities').catch(() => ({ data: null })),
@@ -80,6 +91,17 @@ export default function SafetySettingsPage() {
             created_at?: string;
           }>
         >('reports/me/submitted').catch(() => ({ data: [] })),
+        apiClient<
+          Array<{
+            id: string;
+            reason?: string;
+            category?: string;
+            status: string;
+            appeal_status?: string;
+            appeal_decision_notes?: string;
+            created_at?: string;
+          }>
+        >('reports/me/enforcement').catch(() => ({ data: [] })),
       ]);
 
       if (settingsRes.data) {
@@ -99,6 +121,9 @@ export default function SafetySettingsPage() {
       }
       if (Array.isArray(reportsRes?.data)) {
         setSubmittedReports(reportsRes.data);
+      }
+      if (Array.isArray(enforcementRes?.data)) {
+        setEnforcementActions(enforcementRes.data);
       }
     } catch (err: unknown) {
       setErrorMessage(
@@ -629,9 +654,9 @@ export default function SafetySettingsPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">My Submitted Reports &amp; Appeals</CardTitle>
+                <CardTitle className="text-lg">My Submitted Reports</CardTitle>
                 <CardDescription>
-                  Track moderation outcomes on reports you submitted and file an appeal for independent review.
+                  Track moderation outcomes on reports you submitted.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -654,7 +679,43 @@ export default function SafetySettingsPage() {
                           )}
                         </div>
                       </div>
-                      {(rep.status === 'RESOLVED_ACTION_TAKEN' || rep.status === 'DISMISSED') &&
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Enforcement Decisions &amp; Appeals</CardTitle>
+                <CardDescription>
+                  Review resolved moderation decisions affecting your account and file an appeal for independent review.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {enforcementActions.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No resolved enforcement decisions affect your account.</p>
+                ) : (
+                  enforcementActions.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="p-3 rounded-xl border border-surface-border bg-surface-elevated space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">
+                          {rep.category || 'Moderation Enforcement'}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="secondary">{rep.status}</Badge>
+                          {rep.appeal_status && rep.appeal_status !== 'NONE' && (
+                            <Badge variant="default">Appeal: {rep.appeal_status}</Badge>
+                          )}
+                        </div>
+                      </div>
+                      {rep.appeal_decision_notes && (
+                        <p className="text-muted-foreground">{rep.appeal_decision_notes}</p>
+                      )}
+                      {rep.status === 'RESOLVED' &&
                         (!rep.appeal_status || rep.appeal_status === 'NONE') && (
                           <div className="flex flex-col sm:flex-row gap-2 pt-1">
                             <input

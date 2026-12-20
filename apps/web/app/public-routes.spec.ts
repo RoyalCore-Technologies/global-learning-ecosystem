@@ -13,8 +13,12 @@ describe('Public Routes, SEO Sitemap, Robots & Legal Draft Integrity', () => {
     expect(urls.some((u) => u.endsWith('/explore'))).toBe(true);
     expect(urls.some((u) => u.endsWith('/communities'))).toBe(true);
     expect(urls.some((u) => u.endsWith('/certificates/verify'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/about'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/support'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/contact'))).toBe(true);
     expect(urls.some((u) => u.endsWith('/privacy'))).toBe(true);
     expect(urls.some((u) => u.endsWith('/terms'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/cookies'))).toBe(true);
   });
 
   it('disallows private, admin, founder, auth, and demo routes in robots.txt', () => {

@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
+import { getFocusableElements, handleModalKeyDown } from './focus-trap';
 
 export interface DialogProps {
   isOpen: boolean;
@@ -28,10 +29,9 @@ export function Dialog({
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+      handleModalKeyDown(e, dialogRef.current, onClose);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -42,11 +42,15 @@ export function Dialog({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const previousFocus = document.activeElement as HTMLElement | null;
-    setTimeout(() => {
-      dialogRef.current?.focus();
+    const timer = setTimeout(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      const focusable = getFocusableElements(container);
+      (focusable[0] ?? container).focus();
     }, 10);
 
     return () => {
+      clearTimeout(timer);
       document.body.style.overflow = prevOverflow;
       previousFocus?.focus?.();
     };

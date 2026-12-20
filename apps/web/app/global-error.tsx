@@ -1,11 +1,22 @@
 'use client';
 
+import { useEffect } from 'react';
+import { reportClientError } from '@/lib/telemetry/sentry-client';
+
 export default function GlobalError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    void reportClientError({
+      message: error?.message || 'Global application rendering error',
+      digest: error?.digest,
+    });
+  }, [error]);
+
   return (
     <html lang="en">
       <body className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100 px-4">
