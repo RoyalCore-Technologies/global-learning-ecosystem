@@ -1,11 +1,11 @@
 # Learnova — Phase 8 Authoritative Staging Master Execution Package
 
 **Repository:** `/home/noush/global-learning-ecosystem`
-**Branch / Local HEAD:** `main` @ `7181fca91779003e3cdfbb0266527c78f1d17181` (`9` ahead, `0` behind `origin/main` @ `babc51c654dfa3648f077c53df243b9f8116f5ee`)
+**Branch / Local HEAD:** `reconstruct/gh013-clean` @ `6353f6c45e9d5d8df408138bc22f4c4d0ec6a870` (`15` ahead, `0` behind `origin/main` @ `babc51c654dfa3648f077c53df243b9f8116f5ee`; `main` & `backup/pre-gh013-remediation` preserved at `e6aafa9a423a781675eab2b1d23357179aed504e`)
 **Supersedes / Reconciles:** `LEARNOVA_PHASE_5_OWNER_HANDOFF.md`, `LEARNOVA_PHASE_7_STAGING_EXECUTION.md`, `LEARNOVA_STAGING_EXECUTION_PACKAGE.md`, and `LEARNOVA_DATABASE_AND_MIGRATION_RUNBOOK.md` (which stopped at migration `013`).
-**Companion Matrix, Template & Sync Docs:** `.env.staging.template` (safe non-secret staging placeholders, public vs `[SERVER-ONLY SECRET - VAULT]` boundaries), `LEARNOVA_PHASE_7_STAGING_ACCEPTANCE_MATRIX.md` (`20` acceptance items), `LEARNOVA_PHASE_6_2_SYNC_EXECUTION.md` (explicit 3-group Git sync commands), `LEARNOVA_BACKUP_AND_DISASTER_RECOVERY.md` (`RPO <= 5m`, `RTO <= 60m`).
+**Companion Matrix, Template & Sync Docs:** `.env.staging.template` (safe non-secret staging placeholders, public vs `[SERVER-ONLY SECRET - VAULT]` boundaries), `LEARNOVA_PHASE_7_STAGING_ACCEPTANCE_MATRIX.md` (`20` acceptance items), `LEARNOVA_PHASE_6_2_SYNC_EXECUTION.md` (historical 3-group sync reference), `LEARNOVA_BACKUP_AND_DISASTER_RECOVERY.md` (`RPO <= 5m`, `RTO <= 60m`).
 
-> **Non-Live & Honesty Boundary:** Local monorepo checks (`124` test files, `966` tests passed, `0` failed, `0` skipped) and PGlite tests are **local/simulated baselines only**. Zero hosted Supabase projects, cloud accounts, billing activations, real PostgreSQL 16 CI runs, or Founder bootstraps have been executed.
+> **Non-Live & Honesty Boundary:** Local monorepo checks (`133` test files, `993` tests passed, `0` failed, `0` skipped) and PGlite tests are **local/simulated baselines only**. Zero hosted Supabase projects, cloud accounts, billing activations, real PostgreSQL 16 CI runs, or Founder bootstraps have been executed.
 
 ---
 
@@ -103,21 +103,20 @@
 
 ---
 
-## Section C — Hosted Database Execution (`001`–`019`)
+## Section C — Hosted Database Execution (`001`–`020`)
 
 > **Local vs. Real Hosted PostgreSQL Distinction:**
 > - **Local PGlite (`pnpm --dir packages/db test`):** Verified locally (`PASS`), but PGlite is an in-process WASM PostgreSQL simulation and **cannot** prove multi-session OS locking, `pg_advisory_xact_lock`, or hosted Supabase Auth/PostgREST RLS behavior.
 > - **Real PostgreSQL 16 CI (`.github/workflows/db-schema-drift.yml`):** **`NOT RUN`** (awaiting owner push). Must pass before any hosted staging migration.
 
 1. **Pre-Migration Requirements (Owner-Authorized):**
-   - Confirm `.github/workflows/db-schema-drift.yml` passed on real `postgres:16-alpine` (migrations `001`–`019` + `postgres-concurrency-gate.mjs` Tests 1–5 + `@platform/db` Vitest).
+   - Confirm `.github/workflows/db-schema-drift.yml` passed on real `postgres:16-alpine` (migrations `001`–`020` + `postgres-concurrency-gate.mjs` Tests 1–5 + `@platform/db` Vitest).
    - Confirm target is `learnova-staging` (never production) and **enable Supabase PITR / take a pre-migration snapshot** before running SQL.
    - Run local read-only migration scanner first:
-     `node scripts/db/verify-migrations.mjs` (expected: `19` forward migrations, `9` rollbacks `011`–`019`, zero unpinned `SECURITY DEFINER` `search_path`).
-2. **Sequential Migration Execution (`001`–`019`):**
+     `node scripts/db/verify-migrations.mjs` (expected: `20` forward migrations, `10` rollbacks `011`–`020`, zero unpinned `SECURITY DEFINER` `search_path`).
+2. **Sequential Migration Execution (`001`–`020`):**
    Apply in strict ascending filename order against `$STAGING_DB_URL` (`Port 5432`, `sslmode=verify-full`, `-v ON_ERROR_STOP=1`):
-   - `001_role_security_policy.sql` -> `002_learnova_master_schema.sql` -> `003_storage_buckets.sql` -> `004_social_foundation.sql` -> `005_learning_foundation.sql` -> `006_creator_community.sql` -> `007_ai_learning_foundation.sql` -> `008_adaptive_learning.sql` -> `009_ai_safety_and_localization.sql` -> `010_monetization_webhooks.sql` -> `011_child_safety_and_privacy.sql` -> `012_global_localization.sql` -> `013_monetization_inbox_hardening.sql` -> `014_creator_verification_and_ledger.sql` -> `015_webhook_worker_and_ledger_ops.sql` -> `016_creator_payout_architecture.sql` -> `017_p3_trust_safety_hardening.sql` -> `018_founder_master_role.sql` -> `019_durable_background_queues.sql`.
-   - Keep migration `020` (`course_certificates` persistence/revocation) **`DEFERRED`**.
+   - `001_role_security_policy.sql` -> `002_learnova_master_schema.sql` -> `003_storage_buckets.sql` -> `004_social_foundation.sql` -> `005_learning_foundation.sql` -> `006_creator_community.sql` -> `007_ai_learning_foundation.sql` -> `008_adaptive_learning.sql` -> `009_ai_safety_and_localization.sql` -> `010_monetization_webhooks.sql` -> `011_child_safety_and_privacy.sql` -> `012_global_localization.sql` -> `013_monetization_inbox_hardening.sql` -> `014_creator_verification_and_ledger.sql` -> `015_webhook_worker_and_ledger_ops.sql` -> `016_creator_payout_architecture.sql` -> `017_p3_trust_safety_hardening.sql` -> `018_founder_master_role.sql` -> `019_durable_background_queues.sql` -> `020_course_certificates.sql`.
 3. **Post-Migration Verification Queries (Read-Only):**
    - Confirm `relrowsecurity = true` on `profiles`, `creator_ledger_entries`, `creator_payout_requests`, `creator_payout_audit_events`, `payment_webhook_events`, `guardian_consents`, `messages`, `reports`, `system_audit_logs`, `email_outbox_jobs`, `media_retry_jobs`.
    - Confirm `0` `SECURITY DEFINER` functions in `public` lack a pinned `search_path` in `pg_proc.proconfig`.
@@ -131,7 +130,7 @@
      5. Non-NULL `request.jwt.claim.sub` authenticated RLS direct-insert denial.
    - **Never** run `postgres-concurrency-gate.mjs` against hosted staging/production; it is strictly for ephemeral CI/local test DBs.
 5. **Rollback Limitations & Recovery Procedure:**
-   - Migrations `011`–`019` have paired `*_rollback.sql` scripts; migrations `001`–`010` have **no** rollback scripts.
+   - Migrations `011`–`020` have paired `*_rollback.sql` scripts; migrations `001`–`010` have **no** rollback scripts.
    - On live staging/production data, **prefer Supabase PITR restore** to the pre-migration snapshot rather than running destructive `*_rollback.sql` scripts blindly.
 
 ---
@@ -173,15 +172,15 @@
   - `[HOSTED]` Live `curl -IsS <STAGING_WEB_URL>`, `curl -fsS <STAGING_API_URL>/health/ready`, `./scripts/staging-smoke-test.sh`, Playwright E2E, k6 load test, and Supabase PITR restore drill.
 
 ### Ordered Execution Sequence
-1. **Owner Git Synchronization (`BLOCKED` — Pending Owner Action):**
-   - Review and approve GH013 synthetic test-fixture exception (`982c669` -> `apps/api/src/config/env-validation.spec.ts:152`).
-   - Run pre-flight checks, stage/commit Groups A (`13` API), B (`7` Web), and C (`10` Docs) per `LEARNOVA_PHASE_6_2_SYNC_EXECUTION.md`, and run `git push origin main`.
+1. **Owner Git Synchronization (`READY` — Pending Owner Push):**
+   - Historical GH013 fixture in `env-validation.spec.ts:152-153` is sanitized in reconstructed branch `reconstruct/gh013-clean` (`6353f6c45e9d5d8df408138bc22f4c4d0ec6a870`, `0` secret-scan hits).
+   - Run normal protected fast-forward push `git push origin reconstruct/gh013-clean:main` (never `--force`) and fast-forward local `main`.
 2. **Remote CI Gate (`NOT RUN` — Post-Push):**
-   - Verify `.github/workflows/db-schema-drift.yml` (PG16 `001`–`019` + concurrency tests `1`–`5`), `.github/workflows/api-container.yml` (Docker build, `/health`, `SIGTERM`), and `.github/workflows/staging.yml` (`NEXT_PUBLIC_ENABLE_DEMO_MODE=false`) pass on the exact pushed SHA.
+   - Verify `.github/workflows/db-schema-drift.yml` (PG16 `001`–`020` + concurrency tests `1`–`5`), `.github/workflows/api-container.yml` (Docker build, `/health`, `SIGTERM`), and `.github/workflows/staging.yml` (`NEXT_PUBLIC_ENABLE_DEMO_MODE=false`) pass on the exact pushed SHA.
 3. **Staging Infrastructure Provisioning (Owner-Authorized):**
    - Provision all 10 staging services (Section A/B) in isolated staging accounts/projects; configure secrets in platform vaults (never in Git).
 4. **Hosted Database Migrations & Verification:**
-   - Enable Supabase PITR / pre-migration snapshot -> apply `001`–`019` sequentially -> run post-migration RLS & `SECURITY DEFINER` queries (Section C).
+   - Enable Supabase PITR / pre-migration snapshot -> apply `001`–`020` sequentially -> run post-migration RLS & `SECURITY DEFINER` queries (Section C).
 5. **Founder Bootstrap & MFA (Owner-Only):**
    - Register Founder account -> enroll TOTP MFA -> run offline `018` `UPDATE` -> pin `FOUNDER_USER_ID` -> verify `200` for Founder and `403` for non-Founder/admin.
 6. **Deploy API, Worker & Web (`CSP_MODE=report-only`, `NEXT_PUBLIC_ENABLE_DEMO_MODE=false`, `PAYMENT_MODE=sandbox`):**
