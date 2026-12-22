@@ -58,6 +58,7 @@ jobs:
             --name api-test-runner \
             -p 4000:4000 \
             -e NODE_ENV=production \
+            -e PAYMENT_MODE=sandbox \
             -e SUPABASE_URL="https://ci-test.supabase.co" \
             -e SUPABASE_ANON_KEY="ci-mock-anon-key" \
             platform-api:ci

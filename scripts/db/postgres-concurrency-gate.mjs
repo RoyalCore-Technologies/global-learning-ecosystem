@@ -207,6 +207,7 @@ async function main() {
     SET statement_timeout = '10s';
     SET lock_timeout = '5s';
     BEGIN ISOLATION LEVEL READ COMMITTED;
+    SET LOCAL ROLE service_role;
     SELECT public.reserve_creator_payout_request('${reqA}'::uuid, '${creatorId}'::uuid);
     SELECT pg_sleep(0.4);
     COMMIT;
@@ -216,6 +217,7 @@ async function main() {
     SET lock_timeout = '5s';
     SELECT pg_sleep(0.05);
     BEGIN ISOLATION LEVEL READ COMMITTED;
+    SET LOCAL ROLE service_role;
     SELECT public.reserve_creator_payout_request('${reqB}'::uuid, '${creatorId}'::uuid);
     COMMIT;
   `;
@@ -299,6 +301,7 @@ async function main() {
     SET statement_timeout = '10s';
     SET lock_timeout = '5s';
     BEGIN ISOLATION LEVEL READ COMMITTED;
+    SET LOCAL ROLE service_role;
     SELECT public.transition_creator_payout_request('${winnerReq}'::uuid, 'CANCELLED', '${adminId}'::uuid, 'ADMIN', 'concurrent cancel');
     COMMIT;
   `;
