@@ -1,8 +1,10 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
@@ -33,10 +35,10 @@ export class MediaService {
 
   constructor(
     private readonly databaseService: DatabaseService,
-    storageAdapter?: StorageProviderAdapter,
-    scannerProvider?: MalwareScannerProvider,
-    retryCoordinator?: MediaRetryCoordinator,
-    retryStore?: SupabaseMediaRetryStore
+    @Optional() @Inject('STORAGE_ADAPTER') storageAdapter?: StorageProviderAdapter,
+    @Optional() @Inject('MALWARE_SCANNER_PROVIDER') scannerProvider?: MalwareScannerProvider,
+    @Optional() @Inject('MEDIA_RETRY_COORDINATOR') retryCoordinator?: MediaRetryCoordinator,
+    @Optional() @Inject('MEDIA_RETRY_STORE') retryStore?: SupabaseMediaRetryStore
   ) {
     this.storageAdapter = storageAdapter || createStorageAdapter();
     this.scannerProvider = scannerProvider || createMalwareScannerProvider();

@@ -5,6 +5,8 @@ import {
   ForbiddenException,
   InternalServerErrorException,
   Logger,
+  Optional,
+  Inject,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { DatabaseService } from '../database/database.service.js';
@@ -35,8 +37,8 @@ export class SafetyService {
 
   constructor(
     private readonly databaseService: DatabaseService,
-    emailAdapter?: EmailProviderAdapter,
-    emailOutbox?: EmailOutboxCoordinator
+    @Optional() @Inject('EMAIL_ADAPTER') emailAdapter?: EmailProviderAdapter,
+    @Optional() @Inject('EMAIL_OUTBOX_COORDINATOR') emailOutbox?: EmailOutboxCoordinator
   ) {
     this.emailAdapter = emailAdapter || createEmailAdapter();
     this.emailOutbox =

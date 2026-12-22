@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 
 export interface CodeSandboxRequest {
   lessonId: string;
@@ -153,7 +153,7 @@ export function createCodeSandboxProvider(
 export class CodeSandboxService {
   private readonly provider: CodeExecutionSandboxProvider;
 
-  constructor(provider?: CodeExecutionSandboxProvider) {
+  constructor(@Optional() @Inject('CODE_SANDBOX_PROVIDER') provider?: CodeExecutionSandboxProvider) {
     this.provider = provider || createCodeSandboxProvider();
   }
 
