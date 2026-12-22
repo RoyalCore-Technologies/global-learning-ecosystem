@@ -84,6 +84,7 @@ const SUPABASE_SHIM_SQL = `
   GRANT USAGE ON SCHEMA public TO authenticated, anon, service_role;
   CREATE SCHEMA IF NOT EXISTS auth;
   CREATE SCHEMA IF NOT EXISTS storage;
+  GRANT USAGE ON SCHEMA auth TO authenticated, anon, service_role;
   CREATE TABLE IF NOT EXISTS auth.users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
